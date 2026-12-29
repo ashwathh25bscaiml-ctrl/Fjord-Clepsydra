@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fjord Clepsydra — Glacial Floe Water Clock Challenge</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top HUD Bar -->
+    <header class="hud-bar" aria-label="Game status">
+      <div class="hud-brand">
+        <span class="brand-mark" aria-hidden="true">◈</span>
+        <div class="brand-text">
+          <h1>Fjord Clepsydra</h1>
+          <span class="subtitle">Glacial Floe Water Clock Challenge</span>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill">
+          <span class="stat-label">Level</span>
+          <span class="stat-value" id="hud-level">1</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Flow</span>
+          <span class="stat-value" id="hud-flow">50%</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Score</span>
+          <span class="stat-value" id="hud-score">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Time</span>
+          <span class="stat-value" id="hud-time">60s</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-help" class="icon-btn" type="button" title="How to play" aria-label="How to play">?</button>
+        <button id="btn-sound" class="icon-btn" type="button" title="Toggle sound" aria-label="Toggle sound">🔊</button>
+        <button id="btn-pause" class="icon-btn" type="button" title="Pause game" aria-label="Pause game" disabled>⏸</button>
+      </div>
+    </header>
+
+    <!-- Single-Screen Canvas Stage -->
+    <main class="stage-wrap">
+      <canvas id="gameCanvas" aria-label="Fjord Clepsydra interactive game canvas"></canvas>
+
+      <!-- Menu / Title Overlay -->
+      <section id="overlay-menu" class="overlay active" aria-labelledby="menu-title">
+        <div class="panel">
+          <p class="eyebrow">Educational Physics &amp; Timekeeping Shell</p>
+          <h2 id="menu-title">Balance the Glacial Clepsydra</h2>
+          <p class="panel-copy">
+            Regulate meltwater flow from the drifting ice floe into the fjord water clock.
+            Keep the outflow steady to match the target time mark before the basin overflows or runs dry.
+          </p>
+          <div class="edu-callout">
+            <strong>Science Note:</strong> A <em>clepsydra</em> (water clock) measures time by the regulated flow of liquid into or out of a vessel. As water depth drops, hydrostatic pressure decreases—so the valve must be adjusted to maintain constant flow.
+          </div>
+          <div class="panel-actions">
+            <button id="btn-start" class="btn primary" type="button">Start Challenge</button>
+            <button id="btn-how" class="btn secondary" type="button">Controls &amp; Goal</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="overlay-pause" class="overlay" aria-labelledby="pause-title">
+        <div class="panel compact">
+          <h2 id="pause-title">Paused</h2>
+          <p class="panel-copy">Take a breath while the fjord holds still.</p>
+          <div class="panel-actions">
+            <button id="btn-resume" class="btn primary" type="button">Resume</button>
+            <button id="btn-restart-pause" class="btn secondary" type="button">Restart</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Help Overlay -->
+      <section id="overlay-help" class="overlay" aria-labelledby="help-title">
+        <div class="panel compact">
+          <h2 id="help-title">Controls &amp; Goal</h2>
+          <ul class="help-list">
+            <li><kbd>↑</kbd> / <kbd>↓</kbd> or <kbd>W</kbd> / <kbd>S</kbd> — Open or close the ice valve</li>
+            <li><kbd>Space</kbd> — Pulse meltwater droplet release</li>
+            <li><strong>Click / Drag</strong> on the canvas — Adjust valve flow directly</li>
+            <li><kbd>P</kbd> or <kbd>Esc</kbd> — Pause / Resume</li>
+          </ul>
+          <p class="panel-copy">
+            Keep the water level inside the glowing brass target band to earn accuracy points and advance through the fjord challenge.
+          </p>
+          <div class="panel-actions">
+            <button id="btn-close-help" class="btn primary" type="button">Got It</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- End / Summary Overlay -->
+      <section id="overlay-gameover" class="overlay" aria-labelledby="gameover-title">
+        <div class="panel compact">
+          <p class="eyebrow">Challenge Complete</p>
+          <h2 id="gameover-title">Timekeeping Report</h2>
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="stat-label">Final Score</span>
+              <span class="stat-value" id="final-score">0</span>
+            </div>
+            <div class="summary-item">
+              <span class="stat-label">Level Reached</span>
+              <span class="stat-value" id="final-level">1</span>
+            </div>
+          </div>
+          <p class="panel-copy" id="final-message">
+            Well regulated! Ready to calibrate the clepsydra again?
+          </p>
+          <div class="panel-actions">
+            <button id="btn-play-again" class="btn primary" type="button">Play Again</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Controls Hint Strip -->
+    <footer class="hint-bar">
+      <span><kbd>↑↓</kbd> / <kbd>WS</kbd> Valve</span>
+      <span><kbd>Space</kbd> Pulse</span>
+      <span><kbd>P</kbd> Pause</span>
+      <span class="hint-fact" id="hint-fact">Fact: Ancient water clocks used tapered bowls to keep flow rates constant.</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

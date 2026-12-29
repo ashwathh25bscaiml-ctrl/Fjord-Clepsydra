@@ -162,6 +162,8 @@
       this.calibration = {
         outflowFactor: cfg.outflowFactor,
         bandHalf: cfg.bandHalf,
+        tolerance: cfg.bandHalf,
+        targetLevel: 0.5,
         bandSpeed: cfg.bandSpeed,
         bandAmplitude: cfg.bandAmplitude,
         targetMin: 0.5 - cfg.bandHalf,
@@ -187,9 +189,22 @@
       this.siphon.pulseTimer = duration;
     }
 
+    validateTargetRange() {
+      const current = this.currentLevel;
+      const target = this.calibration.targetLevel;
+      const tolerance = this.calibration.tolerance;
+      const delta = current - target;
+      return {
+        inRange: Math.abs(delta) <= tolerance,
+        current,
+        target,
+        tolerance,
+        delta,
+      };
+    }
+
     isInTargetBand() {
-      const lvl = this.currentLevel;
-      return lvl >= this.calibration.targetMin && lvl <= this.calibration.targetMax;
+      return this.validateTargetRange().inRange;
     }
 
     step(dt, elapsed) {
@@ -200,13 +215,12 @@
         this.siphon.pulseTimer = Math.max(0, this.siphon.pulseTimer - safeDt);
       }
 
-      // Deterministic calibrated target band
+      // Deterministic calibrated target level & tolerance band
       const center = 0.5 + Math.sin(elapsed * this.calibration.bandSpeed) * this.calibration.bandAmplitude;
-      this.calibration.targetMin = Math.max(0.05, Math.min(0.95, center - this.calibration.bandHalf));
-      this.calibration.targetMax = Math.max(
-        this.calibration.targetMin,
-        Math.min(0.95, center + this.calibration.bandHalf)
-      );
+      this.calibration.targetLevel = Math.max(0.15, Math.min(0.85, center));
+      this.calibration.tolerance = this.calibration.bandHalf;
+      this.calibration.targetMin = Math.max(0.05, this.calibration.targetLevel - this.calibration.tolerance);
+      this.calibration.targetMax = Math.min(0.95, this.calibration.targetLevel + this.calibration.tolerance);
 
       // Single deterministic accumulation & outflow integration per frame
       const gateFactor = (this.gates.aOpen ? 0.5 : 0) + (this.gates.bOpen ? 0.5 : 0);
@@ -261,6 +275,9 @@
     // Selection & input lock state
     selectedControl: 'VALVE', // 'VALVE' | 'GATE_A' | 'GATE_B'
     transitionLock: 0, // seconds remaining after state change
+    feedbackText: '',
+    feedbackColor: '#79f0d8',
+    feedbackTimer: 0,
     floeDrift: 0,
     soundOn: true,
     droplets: [],
@@ -450,10 +467,31 @@
 
   function toggleGate(which) {
     if (isInputLocked()) return;
-    state.unit.toggleGate(which);
+    const isCurrentlyOpen = which === 'A' ? state.unit.gates.aOpen : state.unit.gates.bOpen;
     state.selectedControl = which === 'A' ? 'GATE_A' : 'GATE_B';
-    const isOpen = which === 'A' ? state.unit.gates.aOpen : state.unit.gates.bOpen;
-    playBeep(isOpen ? 620 : 410, 0.05, 0.025);
+
+    // Validate vessel fill range when attempting to open a gate
+    if (!isCurrentlyOpen) {
+      const check = state.unit.validateTargetRange();
+      const tolPct = Math.round(check.tolerance * 100);
+      if (!check.inRange) {
+        state.feedbackText = `Gate ${which} Blocked — Match Target ±${tolPct}%`;
+        state.feedbackColor = '#ff8e72';
+        state.feedbackTimer = 1.6;
+        playBeep(260, 0.09, 0.03);
+        return;
+      }
+      state.feedbackText = `Gate ${which} Opened — Within ±${tolPct}%!`;
+      state.feedbackColor = '#79f0d8';
+      state.feedbackTimer = 1.3;
+    } else {
+      state.feedbackText = `Gate ${which} Closed`;
+      state.feedbackColor = '#e4b85e';
+      state.feedbackTimer = 1.0;
+    }
+
+    state.unit.toggleGate(which);
+    playBeep(!isCurrentlyOpen ? 620 : 410, 0.05, 0.025);
   }
 
   function pulseDroplets() {
@@ -495,8 +533,9 @@
       if (s.x > 1.02) s.x = -0.02;
     }
 
-    // Decay transition lock
+    // Decay transition lock & feedback banner
     if (state.transitionLock > 0) state.transitionLock = Math.max(0, state.transitionLock - dt);
+    if (state.feedbackTimer > 0) state.feedbackTimer = Math.max(0, state.feedbackTimer - dt);
 
     if (state.mode !== STATES.PLAYING) return;
 
@@ -1002,6 +1041,7 @@
     // Target band indicator inside vessel
     const bandTop = vy + vh - vh * cal.targetMax;
     const bandH = vh * (cal.targetMax - cal.targetMin);
+    const targetY = vy + vh - vh * cal.targetLevel;
     ctx.fillStyle = inTarget ? 'rgba(121, 240, 216, 0.22)' : 'rgba(228, 184, 94, 0.22)';
     ctx.fillRect(vx, bandTop, vw, bandH);
     ctx.strokeStyle = inTarget ? '#79f0d8' : '#e4b85e';
@@ -1014,6 +1054,29 @@
     ctx.lineTo(vx + vw, bandTop + bandH);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Solid centerline for exact target vessel level
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(vx + 6, targetY);
+    ctx.lineTo(vx + vw - 6, targetY);
+    ctx.stroke();
+    ctx.restore();
+
+    // External side labels for Target Level & Current Fill Level
+    ctx.save();
+    ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e4b85e';
+    ctx.fillText(
+      `TARGET ${Math.round(cal.targetLevel * 100)}% ±${Math.round(cal.tolerance * 100)}%`,
+      vx + vw + 14,
+      targetY + 4
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = inTarget ? '#79f0d8' : '#7ce5ff';
+    ctx.fillText(`FILL ${Math.round(level * 100)}%`, vx - 14, fillY + 4);
     ctx.restore();
 
     // Vessel outer glass/brass border
@@ -1059,16 +1122,23 @@
     const pctRounded = Math.round(level * 100);
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = pulsing ? '#7ce5ff' : inTarget ? '#79f0d8' : '#e4b85e';
-    ctx.fillText(
-      pulsing
+    const statusText =
+      state.feedbackTimer > 0
+        ? state.feedbackText
+        : pulsing
         ? 'Siphon Pulse Active…'
         : inTarget
-        ? 'Flow Balanced — Scoring!'
-        : 'Adjust Valve / Gates to Match Target Band',
-      cx,
-      vy + vh + 26
-    );
+        ? 'Flow Balanced — Within Target Range!'
+        : 'Adjust Valve / Gates to Match Target Band';
+    ctx.fillStyle =
+      state.feedbackTimer > 0
+        ? state.feedbackColor
+        : pulsing
+        ? '#7ce5ff'
+        : inTarget
+        ? '#79f0d8'
+        : '#e4b85e';
+    ctx.fillText(statusText, cx, vy + vh + 26);
     ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = '#d9f3ff';
     ctx.fillText(

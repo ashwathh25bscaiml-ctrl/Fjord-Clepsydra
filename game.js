@@ -410,14 +410,34 @@
     const cal = state.unit.calibration;
     hudLevel.textContent = `${state.level}/${MAX_LEVEL}`;
     if (hudFlow) hudFlow.textContent = `${Math.round(state.unit.siphon.flowFactor * 100)}%`;
-    if (hudMeter) hudMeter.textContent = `${Math.round(state.unit.currentLevel * 100)}%`;
+    if (hudMeter) {
+      if (state.level === 2) {
+        const wPct = Math.round(state.laneUnits[0].currentLevel * 100);
+        const ePct = Math.round(state.laneUnits[1].currentLevel * 100);
+        hudMeter.textContent = `W:${wPct}% E:${ePct}%`;
+      } else {
+        hudMeter.textContent = `${Math.round(state.unit.currentLevel * 100)}%`;
+      }
+    }
     if (hudTarget) {
-      hudTarget.textContent = `${Math.round(cal.targetLevel * 100)}% ±${Math.round(cal.tolerance * 100)}%`;
+      if (state.level === 2) {
+        const wt = Math.round(state.laneUnits[0].calibration.targetLevel * 100);
+        const et = Math.round(state.laneUnits[1].calibration.targetLevel * 100);
+        hudTarget.textContent = `W:${wt}% E:${et}%`;
+      } else {
+        hudTarget.textContent = `${Math.round(cal.targetLevel * 100)}% ±${Math.round(cal.tolerance * 100)}%`;
+      }
     }
     if (hudGates) {
-      const a = state.unit.gates.aOpen ? 'Open' : 'Shut';
-      const b = state.unit.gates.bOpen ? 'Open' : 'Shut';
-      hudGates.textContent = `A:${a} B:${b}`;
+      if (state.level === 2) {
+        const wOk = state.laneUnits[0].isInTargetBand() ? 'OK' : 'OFF';
+        const eOk = state.laneUnits[1].isInTargetBand() ? 'OK' : 'OFF';
+        hudGates.textContent = `W:${wOk} E:${eOk}`;
+      } else {
+        const a = state.unit.gates.aOpen ? 'Open' : 'Shut';
+        const b = state.unit.gates.bOpen ? 'Open' : 'Shut';
+        hudGates.textContent = `A:${a} B:${b}`;
+      }
     }
     if (hudCombo) hudCombo.textContent = `${state.combo}×`;
     hudScore.textContent = String(Math.floor(state.score));
@@ -1513,6 +1533,30 @@
   function drawDualLaneLevel2() {
     const w = LOGICAL_WIDTH;
     const h = LOGICAL_HEIGHT;
+    const bothMatched =
+      state.laneUnits[0].isInTargetBand() && state.laneUnits[1].isInTargetBand();
+
+    // Clear simultaneous target success-rule banner
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 20, 33, 0.9)';
+    ctx.strokeStyle = bothMatched ? '#79f0d8' : '#e4b85e';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(w * 0.5 - 310, 18, 620, 34, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = bothMatched ? '#79f0d8' : '#eef8fc';
+    ctx.fillText(
+      bothMatched
+        ? 'BOTH LANES MATCHED — Open Gates A & B for Simultaneous Bonus!'
+        : 'Rule: Match BOTH West & East targets simultaneously to open both gates.',
+      w * 0.5,
+      39
+    );
+    ctx.restore();
+
     const lanes = [
       { x: w * 0.3, unit: state.laneUnits[0], hz: state.laneHazards[0], title: 'WEST LANE · RIG A' },
       { x: w * 0.7, unit: state.laneUnits[1], hz: state.laneHazards[1], title: 'EAST LANE · RIG B' },

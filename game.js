@@ -260,18 +260,18 @@
     dripRate: 26,
     storedWater: 46,
     siphonFlow: 0.55,
-    bandHalf: 0.1,
-    bandSpeed: 0.42,
-    bandAmplitude: 0.16,
+    bandHalf: 0.075,
+    bandSpeed: 0.46,
+    bandAmplitude: 0.17,
   });
   const laneBUnit = new ClepsydraUnit('laneB', 'East Fjord Rig', {
     ...LEVEL_CONFIGS[1],
-    dripRate: 29,
+    dripRate: 30,
     storedWater: 58,
     siphonFlow: 0.45,
-    bandHalf: 0.095,
-    bandSpeed: 0.52,
-    bandAmplitude: 0.17,
+    bandHalf: 0.07,
+    bandSpeed: 0.56,
+    bandAmplitude: 0.18,
   });
 
   // Game state (strictly separate from rendering)
@@ -473,24 +473,24 @@
     state.hazard.channel = 'A';
     state.hazard.timer = state.level === 1 ? 8.0 : 5.0;
     state.hazard.slide = 0;
-    // Reset dual-lane Level 2 rigs & hazards
+    // Reset dual-lane Level 2 rigs & hazards (deterministic precision tuning)
     state.laneUnits[0].configure({
       ...LEVEL_CONFIGS[1],
       dripRate: 26,
       storedWater: 46,
       siphonFlow: 0.55,
-      bandHalf: 0.1,
-      bandSpeed: 0.42,
-      bandAmplitude: 0.16,
+      bandHalf: 0.075,
+      bandSpeed: 0.46,
+      bandAmplitude: 0.17,
     });
     state.laneUnits[1].configure({
       ...LEVEL_CONFIGS[1],
-      dripRate: 29,
+      dripRate: 30,
       storedWater: 58,
       siphonFlow: 0.45,
-      bandHalf: 0.095,
-      bandSpeed: 0.52,
-      bandAmplitude: 0.17,
+      bandHalf: 0.07,
+      bandSpeed: 0.56,
+      bandAmplitude: 0.18,
     });
     state.laneHazards[0] = { phase: 'COOLDOWN', timer: 5.0, slide: 0 };
     state.laneHazards[1] = { phase: 'COOLDOWN', timer: 9.0, slide: 0 };

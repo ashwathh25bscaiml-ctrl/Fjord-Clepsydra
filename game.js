@@ -85,7 +85,7 @@
       bandSpeed: 0.36,
       bandAmplitude: 0.15,
       siphonFlow: 0.5,
-      gateAOpen: true,
+      gateAOpen: false,
       gateBOpen: true,
     },
     {
@@ -101,7 +101,7 @@
       bandSpeed: 0.44,
       bandAmplitude: 0.17,
       siphonFlow: 0.5,
-      gateAOpen: true,
+      gateAOpen: false,
       gateBOpen: true,
     },
     {
@@ -282,6 +282,10 @@
     feedbackText: '',
     feedbackColor: '#79f0d8',
     feedbackTimer: 0,
+    // Controlled Level 1 guided tutorial state
+    tutStep: 0, // 0=ALIGN, 1=DRIP, 2=READ, 3=GATE, 4=DONE
+    tutTimer: 0,
+    tutInitialFlow: 0.5,
     floeDrift: 0,
     soundOn: true,
     droplets: [],
@@ -387,6 +391,9 @@
     state.gateBRewarded = false;
     state.feedbackText = '';
     state.feedbackTimer = 0;
+    state.tutStep = state.level === 1 ? 0 : 4;
+    state.tutTimer = 0;
+    state.tutInitialFlow = cfg.siphonFlow;
     state.droplets = [];
     hintFact.textContent = FACTS[(state.level - 1) % FACTS.length];
     setMode(STATES.PLAYING);
@@ -597,6 +604,36 @@
 
     // Step reusable clepsydra unit physics
     state.unit.step(dt, state.elapsed);
+
+    // Controlled Level 1 tutorial progression (one mechanic at a time)
+    if (state.level === 1 && state.tutStep < 4) {
+      if (state.tutStep === 0) {
+        if (state.unit.isInTargetBand()) state.tutTimer += dt;
+        if (state.tutTimer >= 1.5) {
+          state.tutStep = 1;
+          state.tutTimer = 0;
+          state.tutInitialFlow = state.unit.siphon.flowFactor;
+        }
+      } else if (state.tutStep === 1) {
+        if (Math.abs(state.unit.siphon.flowFactor - state.tutInitialFlow) >= 0.08) {
+          state.tutStep = 2;
+          state.tutTimer = 0;
+        }
+      } else if (state.tutStep === 2) {
+        state.tutTimer += dt;
+        if (state.tutTimer >= 3.2) {
+          state.tutStep = 3;
+          state.tutTimer = 0;
+        }
+      } else if (state.tutStep === 3) {
+        if (state.unit.gates.aOpen) {
+          state.tutStep = 4;
+          state.feedbackText = 'Tutorial Complete — Balance to Finish!';
+          state.feedbackColor = '#79f0d8';
+          state.feedbackTimer = 2.0;
+        }
+      }
+    }
 
     // Score when inside calibrated target band
     if (state.unit.isInTargetBand()) {
@@ -1198,6 +1235,76 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawTutorialPrompt() {
+    if (state.mode !== STATES.PLAYING || state.level !== 1 || state.tutStep >= 4) return;
+    const cx = LOGICAL_WIDTH * 0.5;
+    const steps = [
+      {
+        text: 'Step 1/4 · Alignment: Keep the water level inside the glowing brass band.',
+        hx: cx,
+        hy: 438,
+        hw: 276,
+        hh: 280,
+      },
+      {
+        text: 'Step 2/4 · Drip Rate: Press ↑ / ↓ (or drag) to adjust siphon flow.',
+        hx: cx,
+        hy: 185,
+        hw: 240,
+        hh: 90,
+      },
+      {
+        text: 'Step 3/4 · Read Meter: Compare FILL % against TARGET % beside the vessel.',
+        hx: cx,
+        hy: 604,
+        hw: 270,
+        hh: 56,
+      },
+      {
+        text: 'Step 4/4 · Gate Timing: Press A (or click Gate A) when FILL matches TARGET!',
+        hx: cx - 178,
+        hy: 242,
+        hw: 96,
+        hh: 100,
+      },
+    ];
+    const current = steps[state.tutStep];
+    if (!current) return;
+
+    const pulse = 0.65 + Math.sin(state.elapsed * 5) * 0.3;
+    ctx.save();
+    // Pulsing spotlight box on active mechanic
+    ctx.strokeStyle = `rgba(121, 240, 216, ${pulse})`;
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(
+      current.hx - current.hw * 0.5,
+      current.hy - current.hh * 0.5,
+      current.hw,
+      current.hh
+    );
+    ctx.setLineDash([]);
+
+    // Compact instruction banner near top of canvas
+    const bw = 620;
+    const bh = 36;
+    const bx = cx - bw * 0.5;
+    const by = 22;
+    ctx.fillStyle = 'rgba(7, 20, 33, 0.9)';
+    ctx.strokeStyle = '#79f0d8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#eef8fc';
+    ctx.fillText(current.text, cx, by + 23);
+    ctx.restore();
+  }
+
   function render() {
     // Clear and fill outer viewport so letterbox/pillarbox margins blend seamlessly
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
@@ -1223,6 +1330,7 @@
     drawGlacierFloesAndRig();
     drawMatchingVessels();
     drawIceFloeAndClepsydra();
+    drawTutorialPrompt();
     drawSnow();
     ctx.restore();
   }

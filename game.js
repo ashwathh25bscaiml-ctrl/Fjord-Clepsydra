@@ -7,6 +7,7 @@
   // UI elements
   const hudLevel = document.getElementById('hud-level');
   const hudFlow = document.getElementById('hud-flow');
+  const hudCombo = document.getElementById('hud-combo');
   const hudScore = document.getElementById('hud-score');
   const hudTime = document.getElementById('hud-time');
   const hintFact = document.getElementById('hint-fact');
@@ -69,6 +70,8 @@
   };
 
   const MAX_LEVEL = 4;
+  const TIME_BONUS_SECONDS = 5;
+  const COMBO_SCORE_STEP = 10;
 
   // Per-level configurable clepsydra unit definitions
   const LEVEL_CONFIGS = [
@@ -271,6 +274,8 @@
     timeLeft: LEVEL_CONFIGS[0].duration,
     level: 1,
     score: 0,
+    combo: 0,
+    bestCombo: 0,
     levelStartScore: 0,
     // Selection & input lock state
     selectedControl: 'VALVE', // 'VALVE' | 'GATE_A' | 'GATE_B'
@@ -370,6 +375,7 @@
   function updateHUD() {
     hudLevel.textContent = String(state.level);
     hudFlow.textContent = `${Math.round(state.unit.siphon.flowFactor * 100)}%`;
+    if (hudCombo) hudCombo.textContent = `${state.combo}×`;
     hudScore.textContent = String(Math.floor(state.score));
     hudTime.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;
     btnPause.disabled = state.mode !== STATES.PLAYING && state.mode !== STATES.PAUSED;
@@ -383,6 +389,8 @@
     state.timeLeft = cfg.duration;
     if (!preserveScore) {
       state.score = 0;
+      state.combo = 0;
+      state.bestCombo = 0;
     }
     state.levelStartScore = state.score;
     state.gateAAnim = cfg.gateAOpen ? 1 : 0;
@@ -494,32 +502,45 @@
       const check = state.unit.validateTargetRange();
       const fillPct = Math.round(check.current * 100);
       if (!check.inRange) {
+        // Inaccurate/missed attempt breaks the combo
+        const hadCombo = state.combo > 0;
+        state.combo = 0;
         if (check.delta < 0) {
-          state.feedbackText = `Gate ${which} Early — Fill Too Low (${fillPct}%)`;
+          state.feedbackText = hadCombo
+            ? `Gate ${which} Early — Combo Reset (0×)!`
+            : `Gate ${which} Early — Fill Too Low (${fillPct}%)`;
           state.feedbackColor = '#7ce5ff';
         } else {
-          state.feedbackText = `Gate ${which} Late — Fill Too High (${fillPct}%)`;
+          state.feedbackText = hadCombo
+            ? `Gate ${which} Late — Combo Reset (0×)!`
+            : `Gate ${which} Late — Fill Too High (${fillPct}%)`;
           state.feedbackColor = '#ff8e72';
         }
         state.feedbackTimer = 1.6;
+        updateHUD();
         playBeep(check.delta < 0 ? 310 : 220, 0.09, 0.03);
         return;
       }
 
-      // Accurate opening! Award bonus only once per gate per level
+      // Accurate opening! Increment combo, extend timer, award bonus once per gate per level
       state.unit.toggleGate(which);
       if (!alreadyRewarded) {
-        state.score += 25;
+        state.combo += 1;
+        state.bestCombo = Math.max(state.bestCombo, state.combo);
+        const bonusPts = 25 + (state.combo - 1) * COMBO_SCORE_STEP;
+        state.score += bonusPts;
+        state.timeLeft += TIME_BONUS_SECONDS;
         if (isA) state.gateARewarded = true;
         else state.gateBRewarded = true;
-        state.feedbackText = `Gate ${which} Accurate! +25 Bonus`;
+        state.feedbackText = `Gate ${which} Accurate! Combo ${state.combo}× · +${TIME_BONUS_SECONDS}s · +${bonusPts}`;
         playBeep(740, 0.1, 0.035);
       } else {
         state.feedbackText = `Gate ${which} Re-opened (Already Scored)`;
         playBeep(560, 0.05, 0.025);
       }
       state.feedbackColor = '#79f0d8';
-      state.feedbackTimer = 1.5;
+      state.feedbackTimer = 1.6;
+      updateHUD();
       return;
     }
 

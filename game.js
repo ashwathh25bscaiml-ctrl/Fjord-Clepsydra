@@ -37,13 +37,24 @@
     'Fact: The word "clepsydra" comes from Greek roots meaning "water thief".',
   ];
 
+  const LOGICAL_WIDTH = 1280;
+  const LOGICAL_HEIGHT = 720;
+
   // Game state
   const state = {
     mode: 'menu', // 'menu' | 'playing' | 'paused' | 'gameover'
     prevModeBeforeHelp: 'menu',
-    width: 1280,
-    height: 720,
+    // Viewport metrics in CSS pixels
+    viewWidth: LOGICAL_WIDTH,
+    viewHeight: LOGICAL_HEIGHT,
     dpr: 1,
+    // Logical playfield transform (preserves 16:9 proportions)
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    // Single animation loop handle
+    rafId: null,
+    lastFrameTime: 0,
     elapsed: 0,
     timeLeft: 60,
     level: 1,
@@ -77,12 +88,26 @@
   }
 
   function resizeCanvas() {
-    const rect = canvas.parentElement.getBoundingClientRect();
+    const parent = canvas.parentElement;
+    if (!parent) return;
+    const rect = parent.getBoundingClientRect();
     state.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    state.width = Math.max(320, Math.floor(rect.width));
-    state.height = Math.max(240, Math.floor(rect.height));
-    canvas.width = Math.floor(state.width * state.dpr);
-    canvas.height = Math.floor(state.height * state.dpr);
+    state.viewWidth = Math.max(320, Math.floor(rect.width));
+    state.viewHeight = Math.max(240, Math.floor(rect.height));
+
+    canvas.width = Math.floor(state.viewWidth * state.dpr);
+    canvas.height = Math.floor(state.viewHeight * state.dpr);
+    canvas.style.width = `${state.viewWidth}px`;
+    canvas.style.height = `${state.viewHeight}px`;
+
+    // Uniform scale to preserve logical playfield aspect ratio
+    state.scale = Math.min(
+      state.viewWidth / LOGICAL_WIDTH,
+      state.viewHeight / LOGICAL_HEIGHT
+    );
+    state.offsetX = (state.viewWidth - LOGICAL_WIDTH * state.scale) * 0.5;
+    state.offsetY = (state.viewHeight - LOGICAL_HEIGHT * state.scale) * 0.5;
+
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
   }
 
@@ -210,7 +235,9 @@
 
   function setValveFromPointer(clientY) {
     const rect = canvas.getBoundingClientRect();
-    const normY = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    const localY = clientY - rect.top - state.offsetY;
+    const logicalY = localY / Math.max(0.0001, state.scale);
+    const normY = 1 - Math.max(0, Math.min(1, logicalY / LOGICAL_HEIGHT));
     state.valveOpen = normY;
   }
 
@@ -290,9 +317,10 @@
     updateHUD();
   }
 
-  // Rendering
+  // Rendering (draws inside logical LOGICAL_WIDTH x LOGICAL_HEIGHT space)
   function drawSky() {
-    const { width: w, height: h } = state;
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
     const sky = ctx.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0, '#061321');
     sky.addColorStop(0.52, '#0f3049');
@@ -323,7 +351,8 @@
   }
 
   function drawFjordMountains() {
-    const { width: w, height: h } = state;
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
     // Far peaks
     ctx.fillStyle = '#0c2336';
     ctx.beginPath();
@@ -376,7 +405,8 @@
   }
 
   function drawIceFloeAndClepsydra() {
-    const { width: w, height: h } = state;
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
     const cx = w * 0.5;
     const floeY = h * 0.24 + Math.sin(state.elapsed * 0.7) * 4;
     const floeX = cx + state.floeDrift * 0.35;
@@ -492,7 +522,8 @@
   }
 
   function drawSnow() {
-    const { width: w, height: h } = state;
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
     ctx.fillStyle = '#eef8fc';
     for (const s of state.snowflakes) {
       ctx.globalAlpha = s.alpha;
@@ -504,24 +535,52 @@
   }
 
   function render() {
+    // Clear and fill outer viewport so letterbox/pillarbox margins blend seamlessly
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    const bg = ctx.createLinearGradient(0, 0, 0, state.viewHeight);
+    bg.addColorStop(0, '#061321');
+    bg.addColorStop(1, '#071b2b');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, state.viewWidth, state.viewHeight);
+
+    // Draw logical playfield with preserved aspect ratio
+    ctx.save();
+    ctx.translate(state.offsetX, state.offsetY);
+    ctx.scale(state.scale, state.scale);
+    ctx.beginPath();
+    ctx.rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    ctx.clip();
+
     drawSky();
     drawFjordMountains();
     drawIceFloeAndClepsydra();
     drawSnow();
+    ctx.restore();
   }
 
-  // Main loop
-  let lastTime = performance.now();
+  // Single requestAnimationFrame loop with delta-time clamping
   function loop(now) {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
-    lastTime = now;
+    const rawDt = (now - state.lastFrameTime) / 1000;
+    state.lastFrameTime = now;
+    const dt = Math.min(0.05, Math.max(0, rawDt));
+
     update(dt);
     render();
-    requestAnimationFrame(loop);
+    state.rafId = requestAnimationFrame(loop);
+  }
+
+  function startLoop() {
+    if (state.rafId !== null) return;
+    state.lastFrameTime = performance.now();
+    state.rafId = requestAnimationFrame(loop);
   }
 
   // Event listeners
   window.addEventListener('resize', resizeCanvas);
+  if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+    const resizeObserver = new ResizeObserver(() => resizeCanvas());
+    resizeObserver.observe(canvas.parentElement);
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'ArrowUp' || e.code === 'KeyW') {
@@ -584,5 +643,5 @@
   initSnow();
   resizeCanvas();
   updateHUD();
-  requestAnimationFrame(loop);
+  startLoop();
 })();

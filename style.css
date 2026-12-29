@@ -100,17 +100,27 @@ body {
 }
 
 .stat-label {
-  font-size: 0.68rem;
+  font-size: 0.72rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-muted);
+  color: #b7d7e8;
 }
 
 .stat-value {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--glacier-ice);
+  font-size: 1rem;
+  font-weight: 800;
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
 }
 
 .hud-actions {

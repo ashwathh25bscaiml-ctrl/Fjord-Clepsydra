@@ -7,6 +7,9 @@
   // UI elements
   const hudLevel = document.getElementById('hud-level');
   const hudFlow = document.getElementById('hud-flow');
+  const hudMeter = document.getElementById('hud-meter');
+  const hudTarget = document.getElementById('hud-target');
+  const hudGates = document.getElementById('hud-gates');
   const hudCombo = document.getElementById('hud-combo');
   const hudScore = document.getElementById('hud-score');
   const hudTime = document.getElementById('hud-time');
@@ -374,8 +377,18 @@
   }
 
   function updateHUD() {
-    hudLevel.textContent = String(state.level);
-    hudFlow.textContent = `${Math.round(state.unit.siphon.flowFactor * 100)}%`;
+    const cal = state.unit.calibration;
+    hudLevel.textContent = `${state.level}/${MAX_LEVEL}`;
+    if (hudFlow) hudFlow.textContent = `${Math.round(state.unit.siphon.flowFactor * 100)}%`;
+    if (hudMeter) hudMeter.textContent = `${Math.round(state.unit.currentLevel * 100)}%`;
+    if (hudTarget) {
+      hudTarget.textContent = `${Math.round(cal.targetLevel * 100)}% ±${Math.round(cal.tolerance * 100)}%`;
+    }
+    if (hudGates) {
+      const a = state.unit.gates.aOpen ? 'Open' : 'Shut';
+      const b = state.unit.gates.bOpen ? 'Open' : 'Shut';
+      hudGates.textContent = `A:${a} B:${b}`;
+    }
     if (hudCombo) hudCombo.textContent = `${state.combo}×`;
     hudScore.textContent = String(Math.floor(state.score));
     hudTime.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;

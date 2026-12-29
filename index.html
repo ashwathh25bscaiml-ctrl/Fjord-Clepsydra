@@ -21,11 +21,19 @@
       <div class="hud-stats">
         <div class="stat-pill">
           <span class="stat-label">Level</span>
-          <span class="stat-value" id="hud-level">1</span>
+          <span class="stat-value" id="hud-level">1/4</span>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">Flow</span>
-          <span class="stat-value" id="hud-flow">50%</span>
+          <span class="stat-label">Meter</span>
+          <span class="stat-value" id="hud-meter">52%</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Target</span>
+          <span class="stat-value" id="hud-target">50% ±11%</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Gates</span>
+          <span class="stat-value" id="hud-gates">A:Shut B:Open</span>
         </div>
         <div class="stat-pill">
           <span class="stat-label">Combo</span>
@@ -37,8 +45,9 @@
         </div>
         <div class="stat-pill">
           <span class="stat-label">Time</span>
-          <span class="stat-value" id="hud-time">60s</span>
+          <span class="stat-value" id="hud-time">20s</span>
         </div>
+        <span id="hud-flow" class="sr-only" aria-hidden="true">50%</span>
       </div>
 
       <div class="hud-actions">

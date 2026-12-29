@@ -69,8 +69,152 @@
   };
 
   const MAX_LEVEL = 4;
-  const LEVEL_DURATION = 20;
-  const LEVEL_PASS_SCORE = 60;
+
+  // Per-level configurable clepsydra unit definitions
+  const LEVEL_CONFIGS = [
+    {
+      level: 1,
+      name: 'Calm Fjord',
+      duration: 20,
+      passScore: 60,
+      dripRate: 24,
+      storedWater: 52,
+      vesselCapacity: 100,
+      outflowFactor: 16.5,
+      bandHalf: 0.11,
+      bandSpeed: 0.36,
+      bandAmplitude: 0.15,
+      siphonFlow: 0.5,
+      gateAOpen: true,
+      gateBOpen: true,
+    },
+    {
+      level: 2,
+      name: 'Spring Melt',
+      duration: 20,
+      passScore: 70,
+      dripRate: 27,
+      storedWater: 48,
+      vesselCapacity: 100,
+      outflowFactor: 17.5,
+      bandHalf: 0.095,
+      bandSpeed: 0.44,
+      bandAmplitude: 0.17,
+      siphonFlow: 0.5,
+      gateAOpen: true,
+      gateBOpen: true,
+    },
+    {
+      level: 3,
+      name: 'Tidal Drift',
+      duration: 20,
+      passScore: 80,
+      dripRate: 30,
+      storedWater: 45,
+      vesselCapacity: 100,
+      outflowFactor: 18.5,
+      bandHalf: 0.082,
+      bandSpeed: 0.52,
+      bandAmplitude: 0.19,
+      siphonFlow: 0.55,
+      gateAOpen: true,
+      gateBOpen: false,
+    },
+    {
+      level: 4,
+      name: 'Glacial Gale',
+      duration: 20,
+      passScore: 90,
+      dripRate: 34,
+      storedWater: 42,
+      vesselCapacity: 100,
+      outflowFactor: 19.5,
+      bandHalf: 0.07,
+      bandSpeed: 0.6,
+      bandAmplitude: 0.21,
+      siphonFlow: 0.6,
+      gateAOpen: false,
+      gateBOpen: true,
+    },
+  ];
+
+  // Reusable Clepsydra unit model (independent of rendering)
+  class ClepsydraUnit {
+    constructor(id, label, config) {
+      this.id = id;
+      this.label = label;
+      this.configure(config);
+    }
+
+    configure(cfg) {
+      this.dripRate = cfg.dripRate;
+      this.vesselCapacity = Math.max(1, cfg.vesselCapacity);
+      this.storedWater = Math.max(0, Math.min(this.vesselCapacity, cfg.storedWater));
+      this.siphon = {
+        active: true,
+        flowFactor: Math.max(0, Math.min(1, cfg.siphonFlow)),
+        pulseTimer: 0,
+      };
+      this.gates = {
+        aOpen: Boolean(cfg.gateAOpen),
+        bOpen: Boolean(cfg.gateBOpen),
+      };
+      this.calibration = {
+        outflowFactor: cfg.outflowFactor,
+        bandHalf: cfg.bandHalf,
+        bandSpeed: cfg.bandSpeed,
+        bandAmplitude: cfg.bandAmplitude,
+        targetMin: 0.5 - cfg.bandHalf,
+        targetMax: 0.5 + cfg.bandHalf,
+      };
+    }
+
+    get currentLevel() {
+      return Math.max(0, Math.min(1, this.storedWater / this.vesselCapacity));
+    }
+
+    setFlowFactor(value) {
+      this.siphon.flowFactor = Math.max(0, Math.min(1, value));
+    }
+
+    toggleGate(which) {
+      if (which === 'A') this.gates.aOpen = !this.gates.aOpen;
+      if (which === 'B') this.gates.bOpen = !this.gates.bOpen;
+    }
+
+    pulse(amount = 4.5, duration = 0.28) {
+      this.storedWater = Math.min(this.vesselCapacity, this.storedWater + amount);
+      this.siphon.pulseTimer = duration;
+    }
+
+    isInTargetBand() {
+      const lvl = this.currentLevel;
+      return lvl >= this.calibration.targetMin && lvl <= this.calibration.targetMax;
+    }
+
+    step(dt, elapsed) {
+      if (this.siphon.pulseTimer > 0) {
+        this.siphon.pulseTimer = Math.max(0, this.siphon.pulseTimer - dt);
+      }
+
+      // Update calibrated target band
+      const center = 0.5 + Math.sin(elapsed * this.calibration.bandSpeed) * this.calibration.bandAmplitude;
+      this.calibration.targetMin = center - this.calibration.bandHalf;
+      this.calibration.targetMax = center + this.calibration.bandHalf;
+
+      // Hydrostatic flow: inflow scaled by siphon & open gates vs sqrt(depth) outflow
+      const gateFactor = (this.gates.aOpen ? 0.5 : 0) + (this.gates.bOpen ? 0.5 : 0);
+      const inflow = this.siphon.active
+        ? this.dripRate * this.siphon.flowFactor * (0.45 + gateFactor * 0.55)
+        : 0;
+      const outflow = Math.sqrt(Math.max(0.01, this.currentLevel)) * this.calibration.outflowFactor;
+
+      this.storedWater = Math.max(
+        this.vesselCapacity * 0.04,
+        Math.min(this.vesselCapacity * 0.98, this.storedWater + (inflow - outflow) * dt)
+      );
+    }
+  }
 
   const FACTS = [
     'Fact: Ancient water clocks used tapered bowls to keep flow rates constant.',
@@ -82,10 +226,14 @@
   const LOGICAL_WIDTH = 1280;
   const LOGICAL_HEIGHT = 720;
 
-  // Game state
+  const mainUnit = new ClepsydraUnit('main', 'Primary Glacial Clepsydra', LEVEL_CONFIGS[0]);
+
+  // Game state (strictly separate from rendering)
   const state = {
     mode: STATES.TITLE,
     returnModeFromTutorial: STATES.TITLE,
+    unit: mainUnit,
+    levelConfig: LEVEL_CONFIGS[0],
     // Viewport metrics in CSS pixels
     viewWidth: LOGICAL_WIDTH,
     viewHeight: LOGICAL_HEIGHT,
@@ -99,23 +247,15 @@
     listenersBound: false,
     lastFrameTime: 0,
     elapsed: 0,
-    timeLeft: LEVEL_DURATION,
+    timeLeft: LEVEL_CONFIGS[0].duration,
     level: 1,
     score: 0,
     levelStartScore: 0,
-    valveOpen: 0.5, // 0..1
-    waterLevel: 0.52, // 0..1 inside clepsydra basin
-    targetMin: 0.42,
-    targetMax: 0.62,
-    targetSpeed: 0.18,
-    floeDrift: 0,
-    soundOn: true,
     // Selection & input lock state
     selectedControl: 'VALVE', // 'VALVE' | 'GATE_A' | 'GATE_B'
-    gateAOpen: true,
-    gateBOpen: true,
-    actionTimer: 0, // seconds remaining in droplet pulse animation
     transitionLock: 0, // seconds remaining after state change
+    floeDrift: 0,
+    soundOn: true,
     droplets: [],
     snowflakes: [],
     keys: {
@@ -197,7 +337,7 @@
 
   function updateHUD() {
     hudLevel.textContent = String(state.level);
-    hudFlow.textContent = `${Math.round(state.valveOpen * 100)}%`;
+    hudFlow.textContent = `${Math.round(state.unit.siphon.flowFactor * 100)}%`;
     hudScore.textContent = String(Math.floor(state.score));
     hudTime.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;
     btnPause.disabled = state.mode !== STATES.PLAYING && state.mode !== STATES.PAUSED;
@@ -205,16 +345,14 @@
 
   function startLevel(levelNum, preserveScore = false) {
     state.level = Math.max(1, Math.min(MAX_LEVEL, levelNum));
-    state.timeLeft = LEVEL_DURATION;
+    const cfg = LEVEL_CONFIGS[state.level - 1];
+    state.levelConfig = cfg;
+    state.unit.configure(cfg);
+    state.timeLeft = cfg.duration;
     if (!preserveScore) {
       state.score = 0;
     }
     state.levelStartScore = state.score;
-    state.valveOpen = 0.5;
-    state.waterLevel = 0.52;
-    const bandHalf = Math.max(0.065, 0.11 - (state.level - 1) * 0.012);
-    state.targetMin = 0.5 - bandHalf;
-    state.targetMax = 0.5 + bandHalf;
     state.droplets = [];
     hintFact.textContent = FACTS[(state.level - 1) % FACTS.length];
     setMode(STATES.PLAYING);
@@ -263,10 +401,11 @@
 
   function finishLevel() {
     const levelEarned = state.score - state.levelStartScore;
-    if (levelEarned < LEVEL_PASS_SCORE) {
+    const required = state.levelConfig.passScore;
+    if (levelEarned < required) {
       finalScoreEl.textContent = String(Math.floor(state.score));
       finalLevelEl.textContent = String(state.level);
-      finalMessageEl.textContent = `Scored ${Math.floor(levelEarned)} this stage (need ${LEVEL_PASS_SCORE}). Recalibrate and try again!`;
+      finalMessageEl.textContent = `Scored ${Math.floor(levelEarned)} this stage (need ${required}). Recalibrate and try again!`;
       setMode(STATES.GAME_OVER);
       playBeep(330, 0.14);
       return;
@@ -287,7 +426,11 @@
   }
 
   function isInputLocked() {
-    return state.mode !== STATES.PLAYING || state.transitionLock > 0 || state.actionTimer > 0;
+    return (
+      state.mode !== STATES.PLAYING ||
+      state.transitionLock > 0 ||
+      state.unit.siphon.pulseTimer > 0
+    );
   }
 
   function cycleSelection() {
@@ -300,21 +443,15 @@
 
   function toggleGate(which) {
     if (isInputLocked()) return;
-    if (which === 'A') {
-      state.gateAOpen = !state.gateAOpen;
-      state.selectedControl = 'GATE_A';
-      playBeep(state.gateAOpen ? 620 : 410, 0.05, 0.025);
-    } else if (which === 'B') {
-      state.gateBOpen = !state.gateBOpen;
-      state.selectedControl = 'GATE_B';
-      playBeep(state.gateBOpen ? 620 : 410, 0.05, 0.025);
-    }
+    state.unit.toggleGate(which);
+    state.selectedControl = which === 'A' ? 'GATE_A' : 'GATE_B';
+    const isOpen = which === 'A' ? state.unit.gates.aOpen : state.unit.gates.bOpen;
+    playBeep(isOpen ? 620 : 410, 0.05, 0.025);
   }
 
   function pulseDroplets() {
     if (isInputLocked()) return;
-    state.actionTimer = 0.28;
-    state.waterLevel = Math.min(0.96, state.waterLevel + 0.045);
+    state.unit.pulse(4.5, 0.28);
     for (let i = 0; i < 6; i++) {
       state.droplets.push({
         xOffset: (Math.random() - 0.5) * 18,
@@ -331,7 +468,7 @@
     const localY = clientY - rect.top - state.offsetY;
     const logicalY = localY / Math.max(0.0001, state.scale);
     const normY = 1 - Math.max(0, Math.min(1, logicalY / LOGICAL_HEIGHT));
-    state.valveOpen = normY;
+    state.unit.setFlowFactor(normY);
   }
 
   // Simulation update
@@ -351,17 +488,20 @@
       if (s.x > 1.02) s.x = -0.02;
     }
 
-    // Decay input locks
+    // Decay transition lock
     if (state.transitionLock > 0) state.transitionLock = Math.max(0, state.transitionLock - dt);
-    if (state.actionTimer > 0) state.actionTimer = Math.max(0, state.actionTimer - dt);
 
     if (state.mode !== STATES.PLAYING) return;
 
-    // Keyboard valve control (ignored during action/transition lock)
+    // Keyboard siphon flow control (ignored during action/transition lock)
     if (!isInputLocked()) {
       const valveSpeed = 0.85;
-      if (state.keys.up) state.valveOpen = Math.min(1, state.valveOpen + valveSpeed * dt);
-      if (state.keys.down) state.valveOpen = Math.max(0, state.valveOpen - valveSpeed * dt);
+      if (state.keys.up) {
+        state.unit.setFlowFactor(state.unit.siphon.flowFactor + valveSpeed * dt);
+      }
+      if (state.keys.down) {
+        state.unit.setFlowFactor(state.unit.siphon.flowFactor - valveSpeed * dt);
+      }
     }
 
     // Timer & level completion
@@ -372,29 +512,21 @@
       return;
     }
 
-    // Moving target band (gentle harmonic challenge)
-    const bandHalf = Math.max(0.065, 0.11 - (state.level - 1) * 0.012);
-    const center = 0.5 + Math.sin(state.elapsed * (0.28 + state.level * 0.08)) * 0.18;
-    state.targetMin = center - bandHalf;
-    state.targetMax = center + bandHalf;
+    // Step reusable clepsydra unit physics
+    state.unit.step(dt, state.elapsed);
 
-    // Simple clepsydra physics: inflow from valve & open gates vs hydrostatic outflow (~sqrt(depth))
-    const gateFactor = (state.gateAOpen ? 0.5 : 0) + (state.gateBOpen ? 0.5 : 0);
-    const inflow = state.valveOpen * (0.12 + gateFactor * 0.14);
-    const outflow = Math.sqrt(Math.max(0.01, state.waterLevel)) * 0.165;
-    state.waterLevel = Math.max(0.04, Math.min(0.98, state.waterLevel + (inflow - outflow) * dt));
-
-    // Score when inside target band
-    if (state.waterLevel >= state.targetMin && state.waterLevel <= state.targetMax) {
+    // Score when inside calibrated target band
+    if (state.unit.isInTargetBand()) {
       state.score += (12 + state.level * 4) * dt;
     }
 
-    // Ambient meltwater droplets scaled by valve opening
-    if (Math.random() < state.valveOpen * 0.45) {
+    // Ambient meltwater droplets scaled by siphon flow
+    const flow = state.unit.siphon.flowFactor;
+    if (Math.random() < flow * 0.45) {
       state.droplets.push({
         xOffset: (Math.random() - 0.5) * 14,
         y: 0.28,
-        vy: 0.35 + state.valveOpen * 0.35,
+        vy: 0.35 + flow * 0.35,
         r: 2 + Math.random() * 2.2,
       });
     }
@@ -402,7 +534,7 @@
     for (let i = state.droplets.length - 1; i >= 0; i--) {
       const d = state.droplets[i];
       d.y += d.vy * dt;
-      if (d.y > 0.78 - state.waterLevel * 0.32) {
+      if (d.y > 0.78 - state.unit.currentLevel * 0.32) {
         state.droplets.splice(i, 1);
       }
     }
@@ -605,7 +737,7 @@
       const dy = ch.endY - ch.startY;
       const angle = Math.atan2(dy, dx);
       const count = 4;
-      const speed = 0.35 + state.valveOpen * 0.85;
+      const speed = 0.35 + state.unit.siphon.flowFactor * 0.85;
 
       for (let i = 0; i < count; i++) {
         const t = ((state.elapsed * speed + i / count) % 1);
@@ -633,8 +765,8 @@
     const w = LOGICAL_WIDTH;
     const cx = w * 0.5;
     const gates = [
-      { id: 'GATE_A', x: cx - 178, y: 242, label: 'GATE A', open: state.gateAOpen },
-      { id: 'GATE_B', x: cx + 178, y: 242, label: 'GATE B', open: state.gateBOpen },
+      { id: 'GATE_A', x: cx - 178, y: 242, label: 'GATE A', open: state.unit.gates.aOpen },
+      { id: 'GATE_B', x: cx + 178, y: 242, label: 'GATE B', open: state.unit.gates.bOpen },
     ];
 
     gates.forEach((g) => {
@@ -659,7 +791,7 @@
       ctx.strokeRect(-26, -30, 52, 60);
 
       // Sliding brass gate shutter (moves up when open)
-      const lift = g.open ? state.valveOpen * 26 : 0;
+      const lift = g.open ? state.unit.siphon.flowFactor * 26 : 0;
       ctx.fillStyle = g.open ? '#c89b44' : '#7a5926';
       ctx.fillRect(-20, -24 + (26 - lift) * 0.4, 40, 26);
       ctx.strokeStyle = '#f5d48a';
@@ -684,8 +816,8 @@
   function drawMatchingVessels() {
     const w = LOGICAL_WIDTH;
     const vessels = [
-      { x: 255, y: 455, label: 'VESSEL I', color: '#5ed7f2', level: Math.min(0.95, Math.max(0.1, state.waterLevel * 0.92)) },
-      { x: w - 255, y: 455, label: 'VESSEL II', color: '#e4b85e', level: Math.min(0.95, Math.max(0.1, (state.targetMin + state.targetMax) * 0.5)) },
+      { x: 255, y: 455, label: 'VESSEL I', color: '#5ed7f2', level: Math.min(0.95, Math.max(0.1, state.unit.currentLevel * 0.92)) },
+      { x: w - 255, y: 455, label: 'VESSEL II', color: '#e4b85e', level: Math.min(0.95, Math.max(0.1, (state.unit.calibration.targetMin + state.unit.calibration.targetMax) * 0.5)) },
     ];
 
     vessels.forEach((v) => {
@@ -819,10 +951,11 @@
     ctx.fill();
 
     // Brass valve spout
+    const flow = state.unit.siphon.flowFactor;
     ctx.fillStyle = '#c89b44';
     ctx.fillRect(-16, 18, 32, 16);
     ctx.fillStyle = '#f0cb7a';
-    ctx.fillRect(-24 * (0.4 + state.valveOpen * 0.6), 28, 48 * (0.4 + state.valveOpen * 0.6), 8);
+    ctx.fillRect(-24 * (0.4 + flow * 0.6), 28, 48 * (0.4 + flow * 0.6), 8);
     ctx.restore();
 
     // Falling droplets
@@ -841,10 +974,12 @@
     const vx = cx - vw / 2;
     const vy = h * 0.42;
 
-    // Vessel water fill
-    const fillH = vh * state.waterLevel;
+    // Vessel water fill (read-only from unit model)
+    const level = state.unit.currentLevel;
+    const cal = state.unit.calibration;
+    const fillH = vh * level;
     const fillY = vy + vh - fillH;
-    const inTarget = state.waterLevel >= state.targetMin && state.waterLevel <= state.targetMax;
+    const inTarget = state.unit.isInTargetBand();
 
     ctx.save();
     ctx.beginPath();
@@ -858,8 +993,8 @@
     ctx.fillRect(vx, fillY, vw, fillH + 12);
 
     // Target band indicator inside vessel
-    const bandTop = vy + vh - vh * state.targetMax;
-    const bandH = vh * (state.targetMax - state.targetMin);
+    const bandTop = vy + vh - vh * cal.targetMax;
+    const bandH = vh * (cal.targetMax - cal.targetMin);
     ctx.fillStyle = inTarget ? 'rgba(121, 240, 216, 0.22)' : 'rgba(228, 184, 94, 0.22)';
     ctx.fillRect(vx, bandTop, vw, bandH);
     ctx.strokeStyle = inTarget ? '#79f0d8' : '#e4b85e';
@@ -911,11 +1046,12 @@
     }
 
     // Status label beneath vessel
+    const pulsing = state.unit.siphon.pulseTimer > 0;
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = state.actionTimer > 0 ? '#7ce5ff' : inTarget ? '#79f0d8' : '#e4b85e';
+    ctx.fillStyle = pulsing ? '#7ce5ff' : inTarget ? '#79f0d8' : '#e4b85e';
     ctx.fillText(
-      state.actionTimer > 0
+      pulsing
         ? 'Siphon Pulse Active…'
         : inTarget
         ? 'Flow Balanced — Scoring!'

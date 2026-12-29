@@ -48,11 +48,11 @@
     <main class="stage-wrap">
       <canvas id="gameCanvas" aria-label="Fjord Clepsydra interactive game canvas"></canvas>
 
-      <!-- Menu / Title Overlay -->
-      <section id="overlay-menu" class="overlay active" aria-labelledby="menu-title">
+      <!-- TITLE Overlay -->
+      <section id="overlay-title" class="overlay active" aria-labelledby="title-heading">
         <div class="panel">
           <p class="eyebrow">Educational Physics &amp; Timekeeping Shell</p>
-          <h2 id="menu-title">Balance the Glacial Clepsydra</h2>
+          <h2 id="title-heading">Balance the Glacial Clepsydra</h2>
           <p class="panel-copy">
             Regulate meltwater flow from the drifting ice floe into the fjord water clock.
             Keep the outflow steady to match the target time mark before the basin overflows or runs dry.
@@ -61,28 +61,36 @@
             <strong>Science Note:</strong> A <em>clepsydra</em> (water clock) measures time by the regulated flow of liquid into or out of a vessel. As water depth drops, hydrostatic pressure decreases—so the valve must be adjusted to maintain constant flow.
           </div>
           <div class="panel-actions">
-            <button id="btn-start" class="btn primary" type="button">Start Challenge</button>
-            <button id="btn-how" class="btn secondary" type="button">Controls &amp; Goal</button>
+            <button id="btn-start" class="btn primary" type="button">Start</button>
+            <button id="btn-level-select" class="btn secondary" type="button">Level Select</button>
+            <button id="btn-tutorial" class="btn secondary" type="button">Tutorial</button>
           </div>
         </div>
       </section>
 
-      <!-- Pause Overlay -->
-      <section id="overlay-pause" class="overlay" aria-labelledby="pause-title">
+      <!-- LEVEL_SELECT Overlay -->
+      <section id="overlay-level-select" class="overlay" aria-labelledby="level-select-heading">
         <div class="panel compact">
-          <h2 id="pause-title">Paused</h2>
-          <p class="panel-copy">Take a breath while the fjord holds still.</p>
+          <p class="eyebrow">Choose Stage</p>
+          <h2 id="level-select-heading">Select Fjord Level</h2>
+          <p class="panel-copy">Each level narrows the target band and speeds up the glacial drift.</p>
+          <div class="level-grid">
+            <button class="btn secondary level-btn" data-level="1" type="button">Level 1<br /><small>Calm Fjord</small></button>
+            <button class="btn secondary level-btn" data-level="2" type="button">Level 2<br /><small>Spring Melt</small></button>
+            <button class="btn secondary level-btn" data-level="3" type="button">Level 3<br /><small>Tidal Drift</small></button>
+            <button class="btn secondary level-btn" data-level="4" type="button">Level 4<br /><small>Glacial Gale</small></button>
+          </div>
           <div class="panel-actions">
-            <button id="btn-resume" class="btn primary" type="button">Resume</button>
-            <button id="btn-restart-pause" class="btn secondary" type="button">Restart</button>
+            <button id="btn-menu-from-levels" class="btn secondary" type="button">Main Menu</button>
           </div>
         </div>
       </section>
 
-      <!-- Help Overlay -->
-      <section id="overlay-help" class="overlay" aria-labelledby="help-title">
+      <!-- TUTORIAL Overlay -->
+      <section id="overlay-tutorial" class="overlay" aria-labelledby="tutorial-heading">
         <div class="panel compact">
-          <h2 id="help-title">Controls &amp; Goal</h2>
+          <p class="eyebrow">Tutorial</p>
+          <h2 id="tutorial-heading">Controls &amp; Goal</h2>
           <ul class="help-list">
             <li><kbd>↑</kbd> / <kbd>↓</kbd> or <kbd>W</kbd> / <kbd>S</kbd> — Open or close the ice valve</li>
             <li><kbd>Space</kbd> — Pulse meltwater droplet release</li>
@@ -90,19 +98,57 @@
             <li><kbd>P</kbd> or <kbd>Esc</kbd> — Pause / Resume</li>
           </ul>
           <p class="panel-copy">
-            Keep the water level inside the glowing brass target band to earn accuracy points and advance through the fjord challenge.
+            Keep the water level inside the glowing brass target band until the level timer finishes to advance.
           </p>
           <div class="panel-actions">
-            <button id="btn-close-help" class="btn primary" type="button">Got It</button>
+            <button id="btn-continue-tutorial" class="btn primary" type="button">Continue</button>
+            <button id="btn-menu-from-tutorial" class="btn secondary" type="button">Main Menu</button>
           </div>
         </div>
       </section>
 
-      <!-- End / Summary Overlay -->
-      <section id="overlay-gameover" class="overlay" aria-labelledby="gameover-title">
+      <!-- PAUSED Overlay -->
+      <section id="overlay-paused" class="overlay" aria-labelledby="paused-heading">
         <div class="panel compact">
-          <p class="eyebrow">Challenge Complete</p>
-          <h2 id="gameover-title">Timekeeping Report</h2>
+          <h2 id="paused-heading">Paused</h2>
+          <p class="panel-copy">Take a breath while the fjord holds still.</p>
+          <div class="panel-actions">
+            <button id="btn-resume" class="btn primary" type="button">Resume</button>
+            <button id="btn-restart-pause" class="btn secondary" type="button">Restart</button>
+            <button id="btn-menu-from-pause" class="btn secondary" type="button">Main Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- LEVEL_COMPLETE Overlay -->
+      <section id="overlay-level-complete" class="overlay" aria-labelledby="level-complete-heading">
+        <div class="panel compact">
+          <p class="eyebrow">Stage Cleared</p>
+          <h2 id="level-complete-heading">Level Complete</h2>
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="stat-label">Level</span>
+              <span class="stat-value" id="lc-level">1</span>
+            </div>
+            <div class="summary-item">
+              <span class="stat-label">Score</span>
+              <span class="stat-value" id="lc-score">0</span>
+            </div>
+          </div>
+          <p class="panel-copy">Flow calibrated! Ready for the next fjord current?</p>
+          <div class="panel-actions">
+            <button id="btn-next-level" class="btn primary" type="button">Continue</button>
+            <button id="btn-restart-lc" class="btn secondary" type="button">Restart</button>
+            <button id="btn-menu-from-lc" class="btn secondary" type="button">Main Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- GAME_OVER Overlay -->
+      <section id="overlay-gameover" class="overlay" aria-labelledby="gameover-heading">
+        <div class="panel compact">
+          <p class="eyebrow">Flow Lost</p>
+          <h2 id="gameover-heading">Game Over</h2>
           <div class="summary-grid">
             <div class="summary-item">
               <span class="stat-label">Final Score</span>
@@ -114,10 +160,36 @@
             </div>
           </div>
           <p class="panel-copy" id="final-message">
-            Well regulated! Ready to calibrate the clepsydra again?
+            The target score was not reached in time. Recalibrate and try again!
           </p>
           <div class="panel-actions">
-            <button id="btn-play-again" class="btn primary" type="button">Play Again</button>
+            <button id="btn-restart-go" class="btn primary" type="button">Restart</button>
+            <button id="btn-menu-from-go" class="btn secondary" type="button">Main Menu</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VICTORY Overlay -->
+      <section id="overlay-victory" class="overlay" aria-labelledby="victory-heading">
+        <div class="panel compact">
+          <p class="eyebrow">Master Timekeeper</p>
+          <h2 id="victory-heading">Victory!</h2>
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="stat-label">Total Score</span>
+              <span class="stat-value" id="victory-score">0</span>
+            </div>
+            <div class="summary-item">
+              <span class="stat-label">Levels Cleared</span>
+              <span class="stat-value" id="victory-level">4</span>
+            </div>
+          </div>
+          <p class="panel-copy">
+            You balanced every glacial clepsydra across the entire fjord!
+          </p>
+          <div class="panel-actions">
+            <button id="btn-restart-victory" class="btn primary" type="button">Restart</button>
+            <button id="btn-menu-from-victory" class="btn secondary" type="button">Main Menu</button>
           </div>
         </div>
       </section>

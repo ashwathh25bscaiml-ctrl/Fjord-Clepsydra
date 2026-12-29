@@ -11,24 +11,66 @@
   const hudTime = document.getElementById('hud-time');
   const hintFact = document.getElementById('hint-fact');
 
-  const overlayMenu = document.getElementById('overlay-menu');
-  const overlayPause = document.getElementById('overlay-pause');
-  const overlayHelp = document.getElementById('overlay-help');
-  const overlayGameOver = document.getElementById('overlay-gameover');
+  const overlays = {
+    TITLE: document.getElementById('overlay-title'),
+    LEVEL_SELECT: document.getElementById('overlay-level-select'),
+    TUTORIAL: document.getElementById('overlay-tutorial'),
+    PAUSED: document.getElementById('overlay-paused'),
+    LEVEL_COMPLETE: document.getElementById('overlay-level-complete'),
+    GAME_OVER: document.getElementById('overlay-gameover'),
+    VICTORY: document.getElementById('overlay-victory'),
+  };
 
+  const lcLevelEl = document.getElementById('lc-level');
+  const lcScoreEl = document.getElementById('lc-score');
   const finalScoreEl = document.getElementById('final-score');
   const finalLevelEl = document.getElementById('final-level');
   const finalMessageEl = document.getElementById('final-message');
+  const victoryScoreEl = document.getElementById('victory-score');
+  const victoryLevelEl = document.getElementById('victory-level');
 
   const btnStart = document.getElementById('btn-start');
-  const btnHow = document.getElementById('btn-how');
+  const btnLevelSelect = document.getElementById('btn-level-select');
+  const btnTutorial = document.getElementById('btn-tutorial');
   const btnHelp = document.getElementById('btn-help');
-  const btnCloseHelp = document.getElementById('btn-close-help');
+  const btnContinueTutorial = document.getElementById('btn-continue-tutorial');
   const btnPause = document.getElementById('btn-pause');
   const btnResume = document.getElementById('btn-resume');
-  const btnRestartPause = document.getElementById('btn-restart-pause');
-  const btnPlayAgain = document.getElementById('btn-play-again');
+  const btnNextLevel = document.getElementById('btn-next-level');
   const btnSound = document.getElementById('btn-sound');
+
+  const restartButtons = [
+    document.getElementById('btn-restart-pause'),
+    document.getElementById('btn-restart-lc'),
+    document.getElementById('btn-restart-go'),
+    document.getElementById('btn-restart-victory'),
+  ];
+
+  const mainMenuButtons = [
+    document.getElementById('btn-menu-from-levels'),
+    document.getElementById('btn-menu-from-tutorial'),
+    document.getElementById('btn-menu-from-pause'),
+    document.getElementById('btn-menu-from-lc'),
+    document.getElementById('btn-menu-from-go'),
+    document.getElementById('btn-menu-from-victory'),
+  ];
+
+  const levelButtons = Array.from(document.querySelectorAll('.level-btn'));
+
+  const STATES = {
+    TITLE: 'TITLE',
+    LEVEL_SELECT: 'LEVEL_SELECT',
+    TUTORIAL: 'TUTORIAL',
+    PLAYING: 'PLAYING',
+    PAUSED: 'PAUSED',
+    LEVEL_COMPLETE: 'LEVEL_COMPLETE',
+    GAME_OVER: 'GAME_OVER',
+    VICTORY: 'VICTORY',
+  };
+
+  const MAX_LEVEL = 4;
+  const LEVEL_DURATION = 20;
+  const LEVEL_PASS_SCORE = 60;
 
   const FACTS = [
     'Fact: Ancient water clocks used tapered bowls to keep flow rates constant.',
@@ -42,8 +84,8 @@
 
   // Game state
   const state = {
-    mode: 'menu', // 'menu' | 'playing' | 'paused' | 'gameover'
-    prevModeBeforeHelp: 'menu',
+    mode: STATES.TITLE,
+    returnModeFromTutorial: STATES.TITLE,
     // Viewport metrics in CSS pixels
     viewWidth: LOGICAL_WIDTH,
     viewHeight: LOGICAL_HEIGHT,
@@ -52,13 +94,15 @@
     scale: 1,
     offsetX: 0,
     offsetY: 0,
-    // Single animation loop handle
+    // Single animation loop & listener guards
     rafId: null,
+    listenersBound: false,
     lastFrameTime: 0,
     elapsed: 0,
-    timeLeft: 60,
+    timeLeft: LEVEL_DURATION,
     level: 1,
     score: 0,
+    levelStartScore: 0,
     valveOpen: 0.5, // 0..1
     waterLevel: 0.52, // 0..1 inside clepsydra basin
     targetMin: 0.42,
@@ -131,10 +175,14 @@
     }
   }
 
-  function setOverlay(activeEl) {
-    [overlayMenu, overlayPause, overlayHelp, overlayGameOver].forEach((el) => {
-      el.classList.toggle('active', el === activeEl);
+  function setMode(nextMode) {
+    state.mode = nextMode;
+    Object.values(overlays).forEach((el) => {
+      if (el) el.classList.remove('active');
     });
+    const active = overlays[nextMode];
+    if (active) active.classList.add('active');
+    updateHUD();
   }
 
   function updateHUD() {
@@ -142,85 +190,94 @@
     hudFlow.textContent = `${Math.round(state.valveOpen * 100)}%`;
     hudScore.textContent = String(Math.floor(state.score));
     hudTime.textContent = `${Math.max(0, Math.ceil(state.timeLeft))}s`;
-    btnPause.disabled = state.mode !== 'playing' && state.mode !== 'paused';
+    btnPause.disabled = state.mode !== STATES.PLAYING && state.mode !== STATES.PAUSED;
   }
 
-  function resetGame() {
-    state.elapsed = 0;
-    state.timeLeft = 60;
-    state.level = 1;
-    state.score = 0;
+  function startLevel(levelNum, preserveScore = false) {
+    state.level = Math.max(1, Math.min(MAX_LEVEL, levelNum));
+    state.timeLeft = LEVEL_DURATION;
+    if (!preserveScore) {
+      state.score = 0;
+    }
+    state.levelStartScore = state.score;
     state.valveOpen = 0.5;
     state.waterLevel = 0.52;
-    state.targetMin = 0.42;
-    state.targetMax = 0.62;
+    const bandHalf = Math.max(0.065, 0.11 - (state.level - 1) * 0.012);
+    state.targetMin = 0.5 - bandHalf;
+    state.targetMax = 0.5 + bandHalf;
     state.droplets = [];
-    hintFact.textContent = FACTS[0];
-    updateHUD();
-  }
-
-  function startGame() {
-    resetGame();
-    state.mode = 'playing';
-    setOverlay(null);
-    updateHUD();
+    hintFact.textContent = FACTS[(state.level - 1) % FACTS.length];
+    setMode(STATES.PLAYING);
     playBeep(660, 0.08);
   }
 
+  function startGame() {
+    startLevel(1, false);
+  }
+
+  function restartLevel() {
+    state.score = state.levelStartScore;
+    startLevel(state.level, true);
+  }
+
   function pauseGame() {
-    if (state.mode !== 'playing') return;
-    state.mode = 'paused';
-    setOverlay(overlayPause);
-    updateHUD();
+    if (state.mode !== STATES.PLAYING) return;
+    setMode(STATES.PAUSED);
   }
 
   function resumeGame() {
-    if (state.mode !== 'paused') return;
-    state.mode = 'playing';
-    setOverlay(null);
-    updateHUD();
+    if (state.mode !== STATES.PAUSED) return;
+    setMode(STATES.PLAYING);
   }
 
-  function endGame() {
-    state.mode = 'gameover';
-    finalScoreEl.textContent = String(Math.floor(state.score));
-    finalLevelEl.textContent = String(state.level);
-    finalMessageEl.textContent =
-      state.score >= 300
-        ? 'Master timekeeper! Your flow control matched the glacial rhythm.'
-        : 'Solid calibration! Keep the water band centered to build your score faster.';
-    setOverlay(overlayGameOver);
-    updateHUD();
-    playBeep(392, 0.14);
+  function goToMainMenu() {
+    state.keys.up = false;
+    state.keys.down = false;
+    state.dragging = false;
+    setMode(STATES.TITLE);
   }
 
-  function openHelp() {
-    if (overlayHelp.classList.contains('active')) return;
-    state.prevModeBeforeHelp = state.mode;
-    if (state.mode === 'playing') {
-      state.mode = 'paused';
-    }
-    setOverlay(overlayHelp);
-    updateHUD();
+  function openTutorial() {
+    if (state.mode === STATES.TUTORIAL) return;
+    state.returnModeFromTutorial = state.mode;
+    setMode(STATES.TUTORIAL);
   }
 
-  function closeHelp() {
-    if (state.prevModeBeforeHelp === 'playing') {
-      state.mode = 'playing';
-      setOverlay(null);
-    } else if (state.prevModeBeforeHelp === 'paused') {
-      state.mode = 'paused';
-      setOverlay(overlayPause);
-    } else if (state.prevModeBeforeHelp === 'gameover') {
-      setOverlay(overlayGameOver);
+  function continueFromTutorial() {
+    if (state.returnModeFromTutorial === STATES.PLAYING || state.returnModeFromTutorial === STATES.PAUSED) {
+      setMode(STATES.PLAYING);
     } else {
-      setOverlay(overlayMenu);
+      startGame();
     }
-    updateHUD();
+  }
+
+  function finishLevel() {
+    const levelEarned = state.score - state.levelStartScore;
+    if (levelEarned < LEVEL_PASS_SCORE) {
+      finalScoreEl.textContent = String(Math.floor(state.score));
+      finalLevelEl.textContent = String(state.level);
+      finalMessageEl.textContent = `Scored ${Math.floor(levelEarned)} this stage (need ${LEVEL_PASS_SCORE}). Recalibrate and try again!`;
+      setMode(STATES.GAME_OVER);
+      playBeep(330, 0.14);
+      return;
+    }
+
+    if (state.level >= MAX_LEVEL) {
+      victoryScoreEl.textContent = String(Math.floor(state.score));
+      victoryLevelEl.textContent = String(MAX_LEVEL);
+      setMode(STATES.VICTORY);
+      playBeep(784, 0.14);
+      return;
+    }
+
+    lcLevelEl.textContent = String(state.level);
+    lcScoreEl.textContent = String(Math.floor(state.score));
+    setMode(STATES.LEVEL_COMPLETE);
+    playBeep(587, 0.12);
   }
 
   function pulseDroplets() {
-    if (state.mode !== 'playing') return;
+    if (state.mode !== STATES.PLAYING) return;
     state.waterLevel = Math.min(0.96, state.waterLevel + 0.045);
     for (let i = 0; i < 6; i++) {
       state.droplets.push({
@@ -258,26 +315,19 @@
       if (s.x > 1.02) s.x = -0.02;
     }
 
-    if (state.mode !== 'playing') return;
+    if (state.mode !== STATES.PLAYING) return;
 
     // Keyboard valve control
     const valveSpeed = 0.85;
     if (state.keys.up) state.valveOpen = Math.min(1, state.valveOpen + valveSpeed * dt);
     if (state.keys.down) state.valveOpen = Math.max(0, state.valveOpen - valveSpeed * dt);
 
-    // Timer & level progression
+    // Timer & level completion
     state.timeLeft -= dt;
     if (state.timeLeft <= 0) {
       state.timeLeft = 0;
-      endGame();
+      finishLevel();
       return;
-    }
-
-    const nextLevel = 1 + Math.floor((60 - state.timeLeft) / 15);
-    if (nextLevel !== state.level) {
-      state.level = nextLevel;
-      hintFact.textContent = FACTS[(state.level - 1) % FACTS.length];
-      playBeep(587, 0.09, 0.035);
     }
 
     // Moving target band (gentle harmonic challenge)
@@ -866,73 +916,95 @@
     state.rafId = requestAnimationFrame(loop);
   }
 
-  // Event listeners
-  window.addEventListener('resize', resizeCanvas);
-  if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
-    const resizeObserver = new ResizeObserver(() => resizeCanvas());
-    resizeObserver.observe(canvas.parentElement);
-  }
+  // Event listeners (guarded against duplicate registration)
+  function bindEvents() {
+    if (state.listenersBound) return;
+    state.listenersBound = true;
 
-  window.addEventListener('keydown', (e) => {
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') {
-      state.keys.up = true;
-    } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
-      state.keys.down = true;
-    } else if (e.code === 'Space') {
-      if (state.mode === 'playing') {
-        e.preventDefault();
-        pulseDroplets();
-      }
-    } else if (e.code === 'KeyP' || e.code === 'Escape') {
-      if (overlayHelp.classList.contains('active')) {
-        closeHelp();
-      } else if (state.mode === 'playing') {
-        pauseGame();
-      } else if (state.mode === 'paused') {
-        resumeGame();
-      }
+    window.addEventListener('resize', resizeCanvas);
+    if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+      const resizeObserver = new ResizeObserver(() => resizeCanvas());
+      resizeObserver.observe(canvas.parentElement);
     }
-  });
 
-  window.addEventListener('keyup', (e) => {
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') state.keys.up = false;
-    if (e.code === 'ArrowDown' || e.code === 'KeyS') state.keys.down = false;
-  });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        state.keys.up = true;
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        state.keys.down = true;
+      } else if (e.code === 'Space') {
+        if (state.mode === STATES.PLAYING) {
+          e.preventDefault();
+          pulseDroplets();
+        }
+      } else if (e.code === 'KeyP' || e.code === 'Escape') {
+        if (state.mode === STATES.TUTORIAL) {
+          setMode(state.returnModeFromTutorial);
+        } else if (state.mode === STATES.PLAYING) {
+          pauseGame();
+        } else if (state.mode === STATES.PAUSED) {
+          resumeGame();
+        }
+      }
+    });
 
-  canvas.addEventListener('pointerdown', (e) => {
-    if (state.mode !== 'playing') return;
-    state.dragging = true;
-    setValveFromPointer(e.clientY);
-  });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') state.keys.up = false;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') state.keys.down = false;
+    });
 
-  window.addEventListener('pointermove', (e) => {
-    if (!state.dragging || state.mode !== 'playing') return;
-    setValveFromPointer(e.clientY);
-  });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (state.mode !== STATES.PLAYING) return;
+      state.dragging = true;
+      setValveFromPointer(e.clientY);
+    });
 
-  window.addEventListener('pointerup', () => {
-    state.dragging = false;
-  });
+    window.addEventListener('pointermove', (e) => {
+      if (!state.dragging || state.mode !== STATES.PLAYING) return;
+      setValveFromPointer(e.clientY);
+    });
 
-  btnStart.addEventListener('click', startGame);
-  btnHow.addEventListener('click', openHelp);
-  btnHelp.addEventListener('click', openHelp);
-  btnCloseHelp.addEventListener('click', closeHelp);
-  btnPause.addEventListener('click', () => {
-    if (state.mode === 'playing') pauseGame();
-    else if (state.mode === 'paused') resumeGame();
-  });
-  btnResume.addEventListener('click', resumeGame);
-  btnRestartPause.addEventListener('click', startGame);
-  btnPlayAgain.addEventListener('click', startGame);
-  btnSound.addEventListener('click', () => {
-    state.soundOn = !state.soundOn;
-    btnSound.textContent = state.soundOn ? '🔊' : '🔇';
-  });
+    window.addEventListener('pointerup', () => {
+      state.dragging = false;
+    });
+
+    btnStart.addEventListener('click', startGame);
+    btnLevelSelect.addEventListener('click', () => setMode(STATES.LEVEL_SELECT));
+    btnTutorial.addEventListener('click', openTutorial);
+    btnHelp.addEventListener('click', openTutorial);
+    btnContinueTutorial.addEventListener('click', continueFromTutorial);
+    btnPause.addEventListener('click', () => {
+      if (state.mode === STATES.PLAYING) pauseGame();
+      else if (state.mode === STATES.PAUSED) resumeGame();
+    });
+    btnResume.addEventListener('click', resumeGame);
+    btnNextLevel.addEventListener('click', () => startLevel(state.level + 1, true));
+
+    restartButtons.forEach((btn) => {
+      if (btn) btn.addEventListener('click', restartLevel);
+    });
+
+    mainMenuButtons.forEach((btn) => {
+      if (btn) btn.addEventListener('click', goToMainMenu);
+    });
+
+    levelButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chosen = Number(btn.dataset.level) || 1;
+        startLevel(chosen, false);
+      });
+    });
+
+    btnSound.addEventListener('click', () => {
+      state.soundOn = !state.soundOn;
+      btnSound.textContent = state.soundOn ? '🔊' : '🔇';
+    });
+  }
 
   // Boot
   initSnow();
   resizeCanvas();
-  updateHUD();
+  bindEvents();
+  setMode(STATES.TITLE);
   startLoop();
 })();

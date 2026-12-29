@@ -74,6 +74,7 @@
 
   const MAX_LEVEL = 4;
   const TIME_BONUS_SECONDS = 5;
+  const MAX_TIMER_SECONDS = 45;
   const COMBO_SCORE_STEP = 10;
 
   // Per-level configurable clepsydra unit definitions
@@ -634,10 +635,16 @@
         state.bestCombo = Math.max(state.bestCombo, state.combo);
         const bonusPts = 25 + (state.combo - 1) * COMBO_SCORE_STEP;
         state.score += bonusPts;
-        state.timeLeft += TIME_BONUS_SECONDS;
+        const nextTime = Math.min(MAX_TIMER_SECONDS, state.timeLeft + TIME_BONUS_SECONDS);
+        const appliedBonus = Math.max(0, nextTime - state.timeLeft);
+        state.timeLeft = nextTime;
         if (isA) state.gateARewarded = true;
         else state.gateBRewarded = true;
-        state.feedbackText = `Gate ${which} Accurate! Combo ${state.combo}× · +${TIME_BONUS_SECONDS}s · +${bonusPts}`;
+        const timeText =
+          appliedBonus < TIME_BONUS_SECONDS
+            ? `+${appliedBonus.toFixed(1)}s (CAP ${MAX_TIMER_SECONDS}s)`
+            : `+${TIME_BONUS_SECONDS}s`;
+        state.feedbackText = `Gate ${which} Accurate! Combo ${state.combo}× · ${timeText} · +${bonusPts}`;
         playBeep(740, 0.1, 0.035);
       } else {
         state.feedbackText = `Gate ${which} Re-opened (Already Scored)`;

@@ -275,6 +275,10 @@
     // Selection & input lock state
     selectedControl: 'VALVE', // 'VALVE' | 'GATE_A' | 'GATE_B'
     transitionLock: 0, // seconds remaining after state change
+    gateAAnim: 1, // smooth open animation 0..1
+    gateBAnim: 1, // smooth open animation 0..1
+    gateARewarded: false, // prevents duplicate success rewards
+    gateBRewarded: false,
     feedbackText: '',
     feedbackColor: '#79f0d8',
     feedbackTimer: 0,
@@ -377,6 +381,12 @@
       state.score = 0;
     }
     state.levelStartScore = state.score;
+    state.gateAAnim = cfg.gateAOpen ? 1 : 0;
+    state.gateBAnim = cfg.gateBOpen ? 1 : 0;
+    state.gateARewarded = false;
+    state.gateBRewarded = false;
+    state.feedbackText = '';
+    state.feedbackTimer = 0;
     state.droplets = [];
     hintFact.textContent = FACTS[(state.level - 1) % FACTS.length];
     setMode(STATES.PLAYING);
@@ -467,31 +477,51 @@
 
   function toggleGate(which) {
     if (isInputLocked()) return;
-    const isCurrentlyOpen = which === 'A' ? state.unit.gates.aOpen : state.unit.gates.bOpen;
-    state.selectedControl = which === 'A' ? 'GATE_A' : 'GATE_B';
+    const isA = which === 'A';
+    const isCurrentlyOpen = isA ? state.unit.gates.aOpen : state.unit.gates.bOpen;
+    const alreadyRewarded = isA ? state.gateARewarded : state.gateBRewarded;
+    state.selectedControl = isA ? 'GATE_A' : 'GATE_B';
 
-    // Validate vessel fill range when attempting to open a gate
+    // Attempting to OPEN a shut gate: validate exact timing (Early / Late / Accurate)
     if (!isCurrentlyOpen) {
       const check = state.unit.validateTargetRange();
-      const tolPct = Math.round(check.tolerance * 100);
+      const fillPct = Math.round(check.current * 100);
       if (!check.inRange) {
-        state.feedbackText = `Gate ${which} Blocked — Match Target ±${tolPct}%`;
-        state.feedbackColor = '#ff8e72';
+        if (check.delta < 0) {
+          state.feedbackText = `Gate ${which} Early — Fill Too Low (${fillPct}%)`;
+          state.feedbackColor = '#7ce5ff';
+        } else {
+          state.feedbackText = `Gate ${which} Late — Fill Too High (${fillPct}%)`;
+          state.feedbackColor = '#ff8e72';
+        }
         state.feedbackTimer = 1.6;
-        playBeep(260, 0.09, 0.03);
+        playBeep(check.delta < 0 ? 310 : 220, 0.09, 0.03);
         return;
       }
-      state.feedbackText = `Gate ${which} Opened — Within ±${tolPct}%!`;
+
+      // Accurate opening! Award bonus only once per gate per level
+      state.unit.toggleGate(which);
+      if (!alreadyRewarded) {
+        state.score += 25;
+        if (isA) state.gateARewarded = true;
+        else state.gateBRewarded = true;
+        state.feedbackText = `Gate ${which} Accurate! +25 Bonus`;
+        playBeep(740, 0.1, 0.035);
+      } else {
+        state.feedbackText = `Gate ${which} Re-opened (Already Scored)`;
+        playBeep(560, 0.05, 0.025);
+      }
       state.feedbackColor = '#79f0d8';
-      state.feedbackTimer = 1.3;
-    } else {
-      state.feedbackText = `Gate ${which} Closed`;
-      state.feedbackColor = '#e4b85e';
-      state.feedbackTimer = 1.0;
+      state.feedbackTimer = 1.5;
+      return;
     }
 
+    // Closing an open gate is always allowed
     state.unit.toggleGate(which);
-    playBeep(!isCurrentlyOpen ? 620 : 410, 0.05, 0.025);
+    state.feedbackText = `Gate ${which} Closed`;
+    state.feedbackColor = '#e4b85e';
+    state.feedbackTimer = 1.0;
+    playBeep(410, 0.05, 0.025);
   }
 
   function pulseDroplets() {
@@ -557,6 +587,13 @@
       finishLevel();
       return;
     }
+
+    // Smoothly animate gate shutters toward their model state
+    const targetA = state.unit.gates.aOpen ? 1 : 0;
+    const targetB = state.unit.gates.bOpen ? 1 : 0;
+    const animRate = 4.2 * dt;
+    state.gateAAnim += Math.max(-animRate, Math.min(animRate, targetA - state.gateAAnim));
+    state.gateBAnim += Math.max(-animRate, Math.min(animRate, targetB - state.gateBAnim));
 
     // Step reusable clepsydra unit physics
     state.unit.step(dt, state.elapsed);
@@ -811,8 +848,8 @@
     const w = LOGICAL_WIDTH;
     const cx = w * 0.5;
     const gates = [
-      { id: 'GATE_A', x: cx - 178, y: 242, label: 'GATE A', open: state.unit.gates.aOpen },
-      { id: 'GATE_B', x: cx + 178, y: 242, label: 'GATE B', open: state.unit.gates.bOpen },
+      { id: 'GATE_A', x: cx - 178, y: 242, label: 'GATE A', open: state.unit.gates.aOpen, anim: state.gateAAnim },
+      { id: 'GATE_B', x: cx + 178, y: 242, label: 'GATE B', open: state.unit.gates.bOpen, anim: state.gateBAnim },
     ];
 
     gates.forEach((g) => {
@@ -836,8 +873,8 @@
       ctx.fillRect(-26, -30, 52, 60);
       ctx.strokeRect(-26, -30, 52, 60);
 
-      // Sliding brass gate shutter (moves up when open)
-      const lift = g.open ? state.unit.siphon.flowFactor * 26 : 0;
+      // Sliding brass gate shutter (smoothly animated by g.anim)
+      const lift = g.anim * 26;
       ctx.fillStyle = g.open ? '#c89b44' : '#7a5926';
       ctx.fillRect(-20, -24 + (26 - lift) * 0.4, 40, 26);
       ctx.strokeStyle = '#f5d48a';

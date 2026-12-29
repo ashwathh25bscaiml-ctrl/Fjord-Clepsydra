@@ -654,22 +654,23 @@
     state.gateAAnim += Math.max(-animRate, Math.min(animRate, targetA - state.gateAAnim));
     state.gateBAnim += Math.max(-animRate, Math.min(animRate, targetB - state.gateBAnim));
 
-    // Step calving iceberg hazard state machine (never blocks both channels)
+    // Step calving iceberg hazard state machine (only after Level 1 tutorial completes)
     const hz = state.hazard;
-    if (state.level >= 1 && state.tutStep >= 4 || state.level >= 2) {
+    const hzEnabled = state.level >= 2 || state.tutStep >= 4;
+    if (hzEnabled) {
       hz.timer -= dt;
       if (hz.phase === 'COOLDOWN' && hz.timer <= 0) {
         hz.phase = 'WARNING';
-        hz.timer = 3.0; // clear 3s telegraph before blocking
+        hz.timer = state.level === 1 ? 3.8 : Math.max(2.5, 3.5 - state.level * 0.25);
         playBeep(360, 0.08, 0.025);
       } else if (hz.phase === 'WARNING' && hz.timer <= 0) {
         hz.phase = 'ACTIVE';
-        hz.timer = 4.0;
+        hz.timer = state.level === 1 ? 3.2 : 3.4 + state.level * 0.3;
         playBeep(240, 0.12, 0.03);
       } else if (hz.phase === 'ACTIVE' && hz.timer <= 0) {
         hz.phase = 'COOLDOWN';
         hz.channel = hz.channel === 'A' ? 'B' : 'A';
-        hz.timer = Math.max(3.5, 6.0 - state.level * 0.5);
+        hz.timer = state.level === 1 ? 8.0 : Math.max(3.8, 6.5 - state.level * 0.6);
       }
     }
     const targetSlide = hz.phase === 'ACTIVE' ? 1 : 0;

@@ -254,12 +254,35 @@
   const LOGICAL_HEIGHT = 720;
 
   const mainUnit = new ClepsydraUnit('main', 'Primary Glacial Clepsydra', LEVEL_CONFIGS[0]);
+  const laneAUnit = new ClepsydraUnit('laneA', 'West Fjord Rig', {
+    ...LEVEL_CONFIGS[1],
+    dripRate: 26,
+    storedWater: 46,
+    siphonFlow: 0.55,
+    bandHalf: 0.1,
+    bandSpeed: 0.42,
+    bandAmplitude: 0.16,
+  });
+  const laneBUnit = new ClepsydraUnit('laneB', 'East Fjord Rig', {
+    ...LEVEL_CONFIGS[1],
+    dripRate: 29,
+    storedWater: 58,
+    siphonFlow: 0.45,
+    bandHalf: 0.095,
+    bandSpeed: 0.52,
+    bandAmplitude: 0.17,
+  });
 
   // Game state (strictly separate from rendering)
   const state = {
     mode: STATES.TITLE,
     returnModeFromTutorial: STATES.TITLE,
     unit: mainUnit,
+    laneUnits: [laneAUnit, laneBUnit],
+    laneHazards: [
+      { phase: 'COOLDOWN', timer: 5.0, slide: 0 },
+      { phase: 'COOLDOWN', timer: 9.0, slide: 0 },
+    ],
     levelConfig: LEVEL_CONFIGS[0],
     // Viewport metrics in CSS pixels
     viewWidth: LOGICAL_WIDTH,
@@ -428,6 +451,27 @@
     state.hazard.channel = 'A';
     state.hazard.timer = state.level === 1 ? 8.0 : 5.0;
     state.hazard.slide = 0;
+    // Reset dual-lane Level 2 rigs & hazards
+    state.laneUnits[0].configure({
+      ...LEVEL_CONFIGS[1],
+      dripRate: 26,
+      storedWater: 46,
+      siphonFlow: 0.55,
+      bandHalf: 0.1,
+      bandSpeed: 0.42,
+      bandAmplitude: 0.16,
+    });
+    state.laneUnits[1].configure({
+      ...LEVEL_CONFIGS[1],
+      dripRate: 29,
+      storedWater: 58,
+      siphonFlow: 0.45,
+      bandHalf: 0.095,
+      bandSpeed: 0.52,
+      bandAmplitude: 0.17,
+    });
+    state.laneHazards[0] = { phase: 'COOLDOWN', timer: 5.0, slide: 0 };
+    state.laneHazards[1] = { phase: 'COOLDOWN', timer: 9.0, slide: 0 };
     state.droplets = [];
     hintFact.textContent = FACTS[(state.level - 1) % FACTS.length];
     setMode(STATES.PLAYING);
@@ -678,7 +722,34 @@
     hz.slide += Math.max(-slideStep, Math.min(slideStep, targetSlide - hz.slide));
 
     // Step reusable clepsydra unit physics
-    state.unit.step(dt, state.elapsed);
+    if (state.level === 2) {
+      state.laneUnits.forEach((u, idx) => {
+        u.setFlowFactor(state.unit.siphon.flowFactor);
+        u.step(dt, state.elapsed);
+        const lh = state.laneHazards[idx];
+        lh.timer -= dt;
+        if (lh.phase === 'COOLDOWN' && lh.timer <= 0) {
+          lh.phase = 'WARNING';
+          lh.timer = 3.0;
+        } else if (lh.phase === 'WARNING' && lh.timer <= 0) {
+          lh.phase = 'ACTIVE';
+          lh.timer = 3.5;
+        } else if (lh.phase === 'ACTIVE' && lh.timer <= 0) {
+          lh.phase = 'COOLDOWN';
+          lh.timer = 6.0;
+        }
+        const tSlide = lh.phase === 'ACTIVE' ? 1 : 0;
+        lh.slide += Math.max(-3.2 * dt, Math.min(3.2 * dt, tSlide - lh.slide));
+        if (lh.phase === 'ACTIVE') {
+          u.storedWater = Math.max(0, u.storedWater - 3.5 * dt);
+        }
+        if (u.isInTargetBand()) {
+          state.score += (8 + state.level * 2) * dt;
+        }
+      });
+    } else {
+      state.unit.step(dt, state.elapsed);
+    }
 
     // Apply route-blocking flow penalty if hazard actively blocks an open channel
     if (hz.phase === 'ACTIVE') {
@@ -1439,6 +1510,104 @@
     ctx.restore();
   }
 
+  function drawDualLaneLevel2() {
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
+    const lanes = [
+      { x: w * 0.3, unit: state.laneUnits[0], hz: state.laneHazards[0], title: 'WEST LANE · RIG A' },
+      { x: w * 0.7, unit: state.laneUnits[1], hz: state.laneHazards[1], title: 'EAST LANE · RIG B' },
+    ];
+
+    lanes.forEach((lane) => {
+      const vw = 180;
+      const vh = 230;
+      const vx = lane.x - vw * 0.5;
+      const vy = h * 0.36;
+      const u = lane.unit;
+      const cal = u.calibration;
+      const level = u.currentLevel;
+      const inTarget = u.isInTargetBand();
+
+      ctx.save();
+      // Narrow fjord lane corridor backdrop
+      ctx.fillStyle = 'rgba(13, 47, 74, 0.42)';
+      ctx.strokeStyle = 'rgba(139, 217, 242, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(lane.x - 145, 70, 290, h - 120);
+      ctx.strokeRect(lane.x - 145, 70, 290, h - 120);
+
+      // Lane title
+      ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#d9f3ff';
+      ctx.fillText(lane.title, lane.x, 102);
+
+      // Hazard warning / active slab per lane
+      if (lane.hz.phase === 'WARNING') {
+        ctx.font = '800 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#ffb59c';
+        ctx.fillText(`ICEBERG IN ${Math.max(0, lane.hz.timer).toFixed(1)}s`, lane.x, 134);
+      } else if (lane.hz.phase === 'ACTIVE') {
+        ctx.fillStyle = 'rgba(255, 118, 92, 0.25)';
+        ctx.fillRect(lane.x - 135, 116, 270, 28);
+        ctx.font = '800 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#ff765c';
+        ctx.fillText(`LANE BLOCKED (${Math.max(0, Math.ceil(lane.hz.timer))}s)`, lane.x, 135);
+      } else {
+        ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#79f0d8';
+        ctx.fillText(`DRIP ${u.dripRate} u/s · CLEAR`, lane.x, 134);
+      }
+
+      // Vessel fill
+      ctx.beginPath();
+      ctx.roundRect(vx + 6, vy + 6, vw - 12, vh - 12, 12);
+      ctx.save();
+      ctx.clip();
+      const fillH = vh * level;
+      ctx.fillStyle = inTarget ? '#79f0d8' : '#5ed7f2';
+      ctx.globalAlpha = 0.78;
+      ctx.fillRect(vx, vy + vh - fillH, vw, fillH);
+      ctx.globalAlpha = 1;
+
+      const bandTop = vy + vh - vh * cal.targetMax;
+      const bandH = vh * (cal.targetMax - cal.targetMin);
+      ctx.fillStyle = inTarget ? 'rgba(121, 240, 216, 0.25)' : 'rgba(228, 184, 94, 0.25)';
+      ctx.fillRect(vx, bandTop, vw, bandH);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      const ty = vy + vh - vh * cal.targetLevel;
+      ctx.beginPath();
+      ctx.moveTo(vx, ty);
+      ctx.lineTo(vx + vw, ty);
+      ctx.stroke();
+      ctx.restore();
+
+      // Vessel frame
+      ctx.strokeStyle = inTarget ? '#79f0d8' : '#d9f3ff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(vx, vy, vw, vh, 14);
+      ctx.stroke();
+
+      // Per-lane meter & target readout
+      ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = '#eef8fc';
+      ctx.fillText(
+        `Meter: ${u.storedWater.toFixed(0)}/${u.vesselCapacity} (${Math.round(level * 100)}%)`,
+        lane.x,
+        vy + vh + 28
+      );
+      ctx.fillStyle = '#e4b85e';
+      ctx.fillText(
+        `Target: ${Math.round(cal.targetLevel * 100)}% ±${Math.round(cal.tolerance * 100)}%`,
+        lane.x,
+        vy + vh + 48
+      );
+      ctx.restore();
+    });
+  }
+
   function render() {
     // Clear and fill outer viewport so letterbox/pillarbox margins blend seamlessly
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
@@ -1458,13 +1627,17 @@
 
     drawSky();
     drawFjordMountains();
-    drawCalvingZones();
-    drawArrowWaterChannels();
-    drawSluiceGates();
-    drawGlacierFloesAndRig();
-    drawMatchingVessels();
-    drawIceFloeAndClepsydra();
-    drawTutorialPrompt();
+    if (state.level === 2) {
+      drawDualLaneLevel2();
+    } else {
+      drawCalvingZones();
+      drawArrowWaterChannels();
+      drawSluiceGates();
+      drawGlacierFloesAndRig();
+      drawMatchingVessels();
+      drawIceFloeAndClepsydra();
+      drawTutorialPrompt();
+    }
     drawSnow();
     ctx.restore();
   }

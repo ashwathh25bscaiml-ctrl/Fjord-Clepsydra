@@ -305,6 +305,7 @@
     levelStartScore: 0,
     // Selection & input lock state
     selectedControl: 'VALVE', // 'VALVE' | 'GATE_A' | 'GATE_B'
+    selectedLane: 0, // Level 2: 0=West Rig A, 1=East Rig B
     transitionLock: 0, // seconds remaining after state change
     gateAAnim: 1, // smooth open animation 0..1
     gateBAnim: 1, // smooth open animation 0..1
@@ -579,6 +580,15 @@
 
   function cycleSelection() {
     if (isInputLocked()) return;
+    if (state.level === 2) {
+      state.selectedLane = state.selectedLane === 0 ? 1 : 0;
+      const rigLabel = state.selectedLane === 0 ? 'West Rig A' : 'East Rig B';
+      state.feedbackText = `Selected ${rigLabel}`;
+      state.feedbackColor = '#79f0d8';
+      state.feedbackTimer = 0.9;
+      playBeep(520, 0.03, 0.02);
+      return;
+    }
     const order = ['VALVE', 'GATE_A', 'GATE_B'];
     const idx = order.indexOf(state.selectedControl);
     state.selectedControl = order[(idx + 1) % order.length];
@@ -695,11 +705,28 @@
     // Keyboard siphon flow control (ignored during action/transition lock)
     if (!isInputLocked()) {
       const valveSpeed = 0.85;
-      if (state.keys.up) {
-        state.unit.setFlowFactor(state.unit.siphon.flowFactor + valveSpeed * dt);
-      }
-      if (state.keys.down) {
-        state.unit.setFlowFactor(state.unit.siphon.flowFactor - valveSpeed * dt);
+      if (state.level === 2) {
+        const activeRig = state.laneUnits[state.selectedLane];
+        const rigLabel = state.selectedLane === 0 ? 'West Rig A' : 'East Rig B';
+        if (state.keys.up) {
+          activeRig.setFlowFactor(activeRig.siphon.flowFactor + valveSpeed * dt);
+          state.feedbackText = `${rigLabel} Flow: ${Math.round(activeRig.siphon.flowFactor * 100)}%`;
+          state.feedbackColor = '#7ce5ff';
+          state.feedbackTimer = 0.5;
+        }
+        if (state.keys.down) {
+          activeRig.setFlowFactor(activeRig.siphon.flowFactor - valveSpeed * dt);
+          state.feedbackText = `${rigLabel} Flow: ${Math.round(activeRig.siphon.flowFactor * 100)}%`;
+          state.feedbackColor = '#7ce5ff';
+          state.feedbackTimer = 0.5;
+        }
+      } else {
+        if (state.keys.up) {
+          state.unit.setFlowFactor(state.unit.siphon.flowFactor + valveSpeed * dt);
+        }
+        if (state.keys.down) {
+          state.unit.setFlowFactor(state.unit.siphon.flowFactor - valveSpeed * dt);
+        }
       }
     }
 
@@ -741,10 +768,9 @@
     const slideStep = 3.2 * dt;
     hz.slide += Math.max(-slideStep, Math.min(slideStep, targetSlide - hz.slide));
 
-    // Step reusable clepsydra unit physics
+    // Step reusable clepsydra unit physics (each Level 2 rig is independent)
     if (state.level === 2) {
       state.laneUnits.forEach((u, idx) => {
-        u.setFlowFactor(state.unit.siphon.flowFactor);
         u.step(dt, state.elapsed);
         const lh = state.laneHazards[idx];
         lh.timer -= dt;

@@ -193,26 +193,33 @@
     }
 
     step(dt, elapsed) {
+      // Safe deterministic delta-time clamp
+      const safeDt = Math.max(0, Math.min(0.05, Number.isFinite(dt) ? dt : 0));
+
       if (this.siphon.pulseTimer > 0) {
-        this.siphon.pulseTimer = Math.max(0, this.siphon.pulseTimer - dt);
+        this.siphon.pulseTimer = Math.max(0, this.siphon.pulseTimer - safeDt);
       }
 
-      // Update calibrated target band
+      // Deterministic calibrated target band
       const center = 0.5 + Math.sin(elapsed * this.calibration.bandSpeed) * this.calibration.bandAmplitude;
-      this.calibration.targetMin = center - this.calibration.bandHalf;
-      this.calibration.targetMax = center + this.calibration.bandHalf;
+      this.calibration.targetMin = Math.max(0.05, Math.min(0.95, center - this.calibration.bandHalf));
+      this.calibration.targetMax = Math.max(
+        this.calibration.targetMin,
+        Math.min(0.95, center + this.calibration.bandHalf)
+      );
 
-      // Hydrostatic flow: inflow scaled by siphon & open gates vs sqrt(depth) outflow
+      // Single deterministic accumulation & outflow integration per frame
       const gateFactor = (this.gates.aOpen ? 0.5 : 0) + (this.gates.bOpen ? 0.5 : 0);
-      const inflow = this.siphon.active
+      const inflowRate = this.siphon.active
         ? this.dripRate * this.siphon.flowFactor * (0.45 + gateFactor * 0.55)
         : 0;
-      const outflow = Math.sqrt(Math.max(0.01, this.currentLevel)) * this.calibration.outflowFactor;
+      const currentLvl = this.currentLevel;
+      const outflowRate = Math.sqrt(Math.max(0, currentLvl)) * this.calibration.outflowFactor;
 
-      this.storedWater = Math.max(
-        this.vesselCapacity * 0.04,
-        Math.min(this.vesselCapacity * 0.98, this.storedWater + (inflow - outflow) * dt)
-      );
+      const nextWater = this.storedWater + (inflowRate - outflowRate) * safeDt;
+      this.storedWater = Math.max(0, Math.min(this.vesselCapacity, nextWater));
+      this.lastInflowRate = inflowRate;
+      this.lastOutflowRate = outflowRate;
     }
   }
 
@@ -1045,8 +1052,11 @@
       ctx.restore();
     }
 
-    // Status label beneath vessel
+    // Status label & exact simulation meter readout beneath vessel
     const pulsing = state.unit.siphon.pulseTimer > 0;
+    const storedRounded = state.unit.storedWater.toFixed(1);
+    const capRounded = state.unit.vesselCapacity.toFixed(0);
+    const pctRounded = Math.round(level * 100);
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = pulsing ? '#7ce5ff' : inTarget ? '#79f0d8' : '#e4b85e';
@@ -1057,7 +1067,14 @@
         ? 'Flow Balanced — Scoring!'
         : 'Adjust Valve / Gates to Match Target Band',
       cx,
-      vy + vh + 30
+      vy + vh + 26
+    );
+    ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#d9f3ff';
+    ctx.fillText(
+      `Meter: ${storedRounded} / ${capRounded} u (${pctRounded}%)`,
+      cx,
+      vy + vh + 46
     );
   }
 

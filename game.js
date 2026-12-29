@@ -110,6 +110,12 @@
     targetSpeed: 0.18,
     floeDrift: 0,
     soundOn: true,
+    // Selection & input lock state
+    selectedControl: 'VALVE', // 'VALVE' | 'GATE_A' | 'GATE_B'
+    gateAOpen: true,
+    gateBOpen: true,
+    actionTimer: 0, // seconds remaining in droplet pulse animation
+    transitionLock: 0, // seconds remaining after state change
     droplets: [],
     snowflakes: [],
     keys: {
@@ -177,6 +183,10 @@
 
   function setMode(nextMode) {
     state.mode = nextMode;
+    state.transitionLock = 0.25;
+    state.keys.up = false;
+    state.keys.down = false;
+    state.dragging = false;
     Object.values(overlays).forEach((el) => {
       if (el) el.classList.remove('active');
     });
@@ -276,8 +286,34 @@
     playBeep(587, 0.12);
   }
 
+  function isInputLocked() {
+    return state.mode !== STATES.PLAYING || state.transitionLock > 0 || state.actionTimer > 0;
+  }
+
+  function cycleSelection() {
+    if (isInputLocked()) return;
+    const order = ['VALVE', 'GATE_A', 'GATE_B'];
+    const idx = order.indexOf(state.selectedControl);
+    state.selectedControl = order[(idx + 1) % order.length];
+    playBeep(520, 0.03, 0.02);
+  }
+
+  function toggleGate(which) {
+    if (isInputLocked()) return;
+    if (which === 'A') {
+      state.gateAOpen = !state.gateAOpen;
+      state.selectedControl = 'GATE_A';
+      playBeep(state.gateAOpen ? 620 : 410, 0.05, 0.025);
+    } else if (which === 'B') {
+      state.gateBOpen = !state.gateBOpen;
+      state.selectedControl = 'GATE_B';
+      playBeep(state.gateBOpen ? 620 : 410, 0.05, 0.025);
+    }
+  }
+
   function pulseDroplets() {
-    if (state.mode !== STATES.PLAYING) return;
+    if (isInputLocked()) return;
+    state.actionTimer = 0.28;
     state.waterLevel = Math.min(0.96, state.waterLevel + 0.045);
     for (let i = 0; i < 6; i++) {
       state.droplets.push({
@@ -315,12 +351,18 @@
       if (s.x > 1.02) s.x = -0.02;
     }
 
+    // Decay input locks
+    if (state.transitionLock > 0) state.transitionLock = Math.max(0, state.transitionLock - dt);
+    if (state.actionTimer > 0) state.actionTimer = Math.max(0, state.actionTimer - dt);
+
     if (state.mode !== STATES.PLAYING) return;
 
-    // Keyboard valve control
-    const valveSpeed = 0.85;
-    if (state.keys.up) state.valveOpen = Math.min(1, state.valveOpen + valveSpeed * dt);
-    if (state.keys.down) state.valveOpen = Math.max(0, state.valveOpen - valveSpeed * dt);
+    // Keyboard valve control (ignored during action/transition lock)
+    if (!isInputLocked()) {
+      const valveSpeed = 0.85;
+      if (state.keys.up) state.valveOpen = Math.min(1, state.valveOpen + valveSpeed * dt);
+      if (state.keys.down) state.valveOpen = Math.max(0, state.valveOpen - valveSpeed * dt);
+    }
 
     // Timer & level completion
     state.timeLeft -= dt;
@@ -336,8 +378,9 @@
     state.targetMin = center - bandHalf;
     state.targetMax = center + bandHalf;
 
-    // Simple clepsydra physics: inflow from valve vs hydrostatic outflow (~sqrt(depth))
-    const inflow = state.valveOpen * 0.24;
+    // Simple clepsydra physics: inflow from valve & open gates vs hydrostatic outflow (~sqrt(depth))
+    const gateFactor = (state.gateAOpen ? 0.5 : 0) + (state.gateBOpen ? 0.5 : 0);
+    const inflow = state.valveOpen * (0.12 + gateFactor * 0.14);
     const outflow = Math.sqrt(Math.max(0.01, state.waterLevel)) * 0.165;
     state.waterLevel = Math.max(0.04, Math.min(0.98, state.waterLevel + (inflow - outflow) * dt));
 
@@ -590,31 +633,41 @@
     const w = LOGICAL_WIDTH;
     const cx = w * 0.5;
     const gates = [
-      { x: cx - 178, y: 242, label: 'GATE A' },
-      { x: cx + 178, y: 242, label: 'GATE B' },
+      { id: 'GATE_A', x: cx - 178, y: 242, label: 'GATE A', open: state.gateAOpen },
+      { id: 'GATE_B', x: cx + 178, y: 242, label: 'GATE B', open: state.gateBOpen },
     ];
 
     gates.forEach((g) => {
+      const isSelected = state.selectedControl === g.id;
       ctx.save();
       ctx.translate(g.x, g.y);
 
+      // Visible selection ring
+      if (isSelected) {
+        ctx.strokeStyle = '#79f0d8';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(-33, -37, 66, 74);
+        ctx.setLineDash([]);
+      }
+
       // Slate stone frame
       ctx.fillStyle = '#25394a';
-      ctx.strokeStyle = '#9ac6db';
+      ctx.strokeStyle = isSelected ? '#79f0d8' : '#9ac6db';
       ctx.lineWidth = 2;
       ctx.fillRect(-26, -30, 52, 60);
       ctx.strokeRect(-26, -30, 52, 60);
 
-      // Sliding brass gate shutter (moves up as valve opens)
-      const lift = state.valveOpen * 26;
-      ctx.fillStyle = '#c89b44';
+      // Sliding brass gate shutter (moves up when open)
+      const lift = g.open ? state.valveOpen * 26 : 0;
+      ctx.fillStyle = g.open ? '#c89b44' : '#7a5926';
       ctx.fillRect(-20, -24 + (26 - lift) * 0.4, 40, 26);
       ctx.strokeStyle = '#f5d48a';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(-20, -24 + (26 - lift) * 0.4, 40, 26);
 
       // Status dot
-      ctx.fillStyle = state.valveOpen > 0.2 ? '#79f0d8' : '#ff8e72';
+      ctx.fillStyle = g.open ? '#79f0d8' : '#ff8e72';
       ctx.beginPath();
       ctx.arc(0, 18, 4.5, 0, Math.PI * 2);
       ctx.fill();
@@ -622,8 +675,8 @@
       // Label
       ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#e8f8ff';
-      ctx.fillText(g.label, 0, -37);
+      ctx.fillStyle = isSelected ? '#79f0d8' : '#e8f8ff';
+      ctx.fillText(g.open ? `${g.label} (OPEN)` : `${g.label} (SHUT)`, 0, -42);
       ctx.restore();
     });
   }
@@ -846,14 +899,29 @@
       ctx.stroke();
     }
 
+    // Visible selection highlight around central valve when selected
+    if (state.selectedControl === 'VALVE') {
+      ctx.save();
+      ctx.strokeStyle = '#79f0d8';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(vx - 12, vy - 12, vw + 24, vh + 24);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     // Status label beneath vessel
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = inTarget ? '#79f0d8' : '#e4b85e';
+    ctx.fillStyle = state.actionTimer > 0 ? '#7ce5ff' : inTarget ? '#79f0d8' : '#e4b85e';
     ctx.fillText(
-      inTarget ? 'Flow Balanced — Scoring!' : 'Adjust Valve to Match Target Band',
+      state.actionTimer > 0
+        ? 'Siphon Pulse Active…'
+        : inTarget
+        ? 'Flow Balanced — Scoring!'
+        : 'Adjust Valve / Gates to Match Target Band',
       cx,
-      vy + vh + 28
+      vy + vh + 30
     );
   }
 
@@ -928,16 +996,7 @@
     }
 
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
-        state.keys.up = true;
-      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
-        state.keys.down = true;
-      } else if (e.code === 'Space') {
-        if (state.mode === STATES.PLAYING) {
-          e.preventDefault();
-          pulseDroplets();
-        }
-      } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (e.code === 'KeyP' || e.code === 'Escape') {
         if (state.mode === STATES.TUTORIAL) {
           setMode(state.returnModeFromTutorial);
         } else if (state.mode === STATES.PLAYING) {
@@ -945,6 +1004,27 @@
         } else if (state.mode === STATES.PAUSED) {
           resumeGame();
         }
+        return;
+      }
+
+      if (isInputLocked()) return;
+
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        state.keys.up = true;
+        state.selectedControl = 'VALVE';
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        state.keys.down = true;
+        state.selectedControl = 'VALVE';
+      } else if (e.code === 'Tab') {
+        e.preventDefault();
+        cycleSelection();
+      } else if (e.code === 'KeyA' || e.code === 'KeyQ') {
+        toggleGate('A');
+      } else if (e.code === 'KeyD' || e.code === 'KeyE') {
+        toggleGate('B');
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        pulseDroplets();
       }
     });
 
@@ -954,13 +1034,30 @@
     });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (state.mode !== STATES.PLAYING) return;
+      if (isInputLocked()) return;
+      const rect = canvas.getBoundingClientRect();
+      const lx = (e.clientX - rect.left - state.offsetX) / Math.max(0.0001, state.scale);
+      const ly = (e.clientY - rect.top - state.offsetY) / Math.max(0.0001, state.scale);
+      const cx = LOGICAL_WIDTH * 0.5;
+
+      // Click hit-testing for Gate A & Gate B
+      if (Math.abs(lx - (cx - 178)) <= 40 && Math.abs(ly - 242) <= 42) {
+        toggleGate('A');
+        return;
+      }
+      if (Math.abs(lx - (cx + 178)) <= 40 && Math.abs(ly - 242) <= 42) {
+        toggleGate('B');
+        return;
+      }
+
+      // Otherwise select and adjust central valve/siphon flow
+      state.selectedControl = 'VALVE';
       state.dragging = true;
       setValveFromPointer(e.clientY);
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!state.dragging || state.mode !== STATES.PLAYING) return;
+      if (!state.dragging || isInputLocked()) return;
       setValveFromPointer(e.clientY);
     });
 

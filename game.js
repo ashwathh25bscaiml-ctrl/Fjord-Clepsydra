@@ -295,6 +295,13 @@
     tutStep: 0, // 0=ALIGN, 1=DRIP, 2=READ, 3=GATE, 4=DONE
     tutTimer: 0,
     tutInitialFlow: 0.5,
+    // Calving iceberg hazard state (COOLDOWN -> WARNING -> ACTIVE -> COOLDOWN)
+    hazard: {
+      phase: 'COOLDOWN',
+      channel: 'A', // 'A' (left) | 'B' (right)
+      timer: 5.5, // grace period at start so no sudden unavoidable hazard
+      slide: 0, // 0=clear, 1=blocking channel
+    },
     floeDrift: 0,
     soundOn: true,
     droplets: [],
@@ -417,6 +424,10 @@
     state.tutStep = state.level === 1 ? 0 : 4;
     state.tutTimer = 0;
     state.tutInitialFlow = cfg.siphonFlow;
+    state.hazard.phase = 'COOLDOWN';
+    state.hazard.channel = 'A';
+    state.hazard.timer = state.level === 1 ? 8.0 : 5.0;
+    state.hazard.slide = 0;
     state.droplets = [];
     hintFact.textContent = FACTS[(state.level - 1) % FACTS.length];
     setMode(STATES.PLAYING);
@@ -643,8 +654,40 @@
     state.gateAAnim += Math.max(-animRate, Math.min(animRate, targetA - state.gateAAnim));
     state.gateBAnim += Math.max(-animRate, Math.min(animRate, targetB - state.gateBAnim));
 
+    // Step calving iceberg hazard state machine (never blocks both channels)
+    const hz = state.hazard;
+    if (state.level >= 1 && state.tutStep >= 4 || state.level >= 2) {
+      hz.timer -= dt;
+      if (hz.phase === 'COOLDOWN' && hz.timer <= 0) {
+        hz.phase = 'WARNING';
+        hz.timer = 3.0; // clear 3s telegraph before blocking
+        playBeep(360, 0.08, 0.025);
+      } else if (hz.phase === 'WARNING' && hz.timer <= 0) {
+        hz.phase = 'ACTIVE';
+        hz.timer = 4.0;
+        playBeep(240, 0.12, 0.03);
+      } else if (hz.phase === 'ACTIVE' && hz.timer <= 0) {
+        hz.phase = 'COOLDOWN';
+        hz.channel = hz.channel === 'A' ? 'B' : 'A';
+        hz.timer = Math.max(3.5, 6.0 - state.level * 0.5);
+      }
+    }
+    const targetSlide = hz.phase === 'ACTIVE' ? 1 : 0;
+    const slideStep = 3.2 * dt;
+    hz.slide += Math.max(-slideStep, Math.min(slideStep, targetSlide - hz.slide));
+
     // Step reusable clepsydra unit physics
     state.unit.step(dt, state.elapsed);
+
+    // Apply route-blocking flow penalty if hazard actively blocks an open channel
+    if (hz.phase === 'ACTIVE') {
+      const blockedOpen =
+        (hz.channel === 'A' && state.unit.gates.aOpen) ||
+        (hz.channel === 'B' && state.unit.gates.bOpen);
+      if (blockedOpen) {
+        state.unit.storedWater = Math.max(0, state.unit.storedWater - 4.5 * dt);
+      }
+    }
 
     // Controlled Level 1 tutorial progression (one mechanic at a time)
     if (state.level === 1 && state.tutStep < 4) {
@@ -920,6 +963,55 @@
       }
       ctx.restore();
     });
+
+    // Telegraph / active calving iceberg blocking the targeted channel
+    const hz = state.hazard;
+    if (hz.phase === 'WARNING' || hz.phase === 'ACTIVE' || hz.slide > 0.02) {
+      const chIdx = hz.channel === 'A' ? 0 : 1;
+      const ch = channels[chIdx];
+      const mx = (ch.startX + ch.endX) * 0.5;
+      const my = (ch.startY + ch.endY) * 0.5;
+      const pulse = 0.65 + Math.sin(state.elapsed * 8) * 0.35;
+
+      ctx.save();
+      if (hz.phase === 'WARNING') {
+        ctx.strokeStyle = `rgba(255, 146, 102, ${pulse})`;
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 5]);
+        ctx.strokeRect(mx - 42, my - 30, 84, 60);
+        ctx.setLineDash([]);
+        ctx.font = '800 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffb59c';
+        ctx.fillText(`ICEBERG IN ${Math.max(0, hz.timer).toFixed(1)}s`, mx, my - 38);
+      }
+
+      if (hz.slide > 0.02) {
+        ctx.translate(mx, my - (1 - hz.slide) * 55);
+        ctx.fillStyle = '#e8f8ff';
+        ctx.strokeStyle = '#ff765c';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-36, 16);
+        ctx.lineTo(-26, -18);
+        ctx.lineTo(4, -26);
+        ctx.lineTo(32, -8);
+        ctx.lineTo(38, 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '800 10px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ff765c';
+        ctx.fillText(
+          `BLOCKED (${Math.max(0, Math.ceil(hz.timer))}s)`,
+          0,
+          30
+        );
+      }
+      ctx.restore();
+    }
   }
 
   function drawSluiceGates() {

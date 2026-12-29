@@ -404,6 +404,292 @@
     }
   }
 
+  function drawCalvingZones() {
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
+    const waterY = h * 0.78;
+    const pulse = 0.6 + Math.sin(state.elapsed * 3.2) * 0.25;
+
+    // Left and right calving danger zones
+    const zones = [
+      { x: 24, width: 175, label: 'CALVING ZONE' },
+      { x: w - 199, width: 175, label: 'CALVING ZONE' },
+    ];
+
+    zones.forEach((z, idx) => {
+      // Subtle warning wash on water
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 118, 92, ${0.1 * pulse})`;
+      ctx.fillRect(z.x, waterY - 120, z.width, 150);
+
+      // Dashed hazard border
+      ctx.strokeStyle = `rgba(255, 146, 102, ${0.55 + pulse * 0.25})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(z.x, waterY - 110, z.width, 128);
+      ctx.setLineDash([]);
+
+      // Calving iceberg silhouette
+      const bob = Math.sin(state.elapsed * 0.9 + idx * 2.1) * 4;
+      const bx = z.x + z.width * 0.5;
+      const by = waterY - 12 + bob;
+      ctx.fillStyle = '#d9f3ff';
+      ctx.beginPath();
+      ctx.moveTo(bx - 56, by + 18);
+      ctx.lineTo(bx - 40, by - 48);
+      ctx.lineTo(bx - 8, by - 68);
+      ctx.lineTo(bx + 26, by - 36);
+      ctx.lineTo(bx + 54, by - 12);
+      ctx.lineTo(bx + 44, by + 22);
+      ctx.closePath();
+      ctx.fill();
+
+      // Iceberg shadow facet
+      ctx.fillStyle = 'rgba(42, 128, 168, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(bx - 8, by - 68);
+      ctx.lineTo(bx + 26, by - 36);
+      ctx.lineTo(bx + 54, by - 12);
+      ctx.lineTo(bx + 44, by + 22);
+      ctx.lineTo(bx + 4, by + 18);
+      ctx.closePath();
+      ctx.fill();
+
+      // Small falling ice shard animation
+      const shardY = by - 18 + ((state.elapsed * 55 + idx * 40) % 44);
+      ctx.fillStyle = '#eaf9ff';
+      ctx.fillRect(bx + (idx === 0 ? 34 : -38), shardY, 6, 8);
+
+      // Floating buoy marker
+      ctx.fillStyle = '#ff765c';
+      ctx.beginPath();
+      ctx.arc(z.x + (idx === 0 ? z.width - 14 : 14), waterY + 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff3ed';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Zone label
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffb59c';
+      ctx.fillText(z.label, bx, waterY - 120);
+      ctx.restore();
+    });
+  }
+
+  function drawArrowWaterChannels() {
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
+    const cx = w * 0.5;
+
+    const channels = [
+      { startX: 255, startY: 165, endX: cx - 108, endY: 295, color: '#5ed7f2' },
+      { startX: w - 255, startY: 165, endX: cx + 108, endY: 295, color: '#68f0c6' },
+    ];
+
+    channels.forEach((ch, idx) => {
+      ctx.save();
+      // Channel trough border
+      ctx.strokeStyle = 'rgba(139, 217, 242, 0.38)';
+      ctx.lineWidth = 34;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ch.startX, ch.startY);
+      ctx.lineTo(ch.endX, ch.endY);
+      ctx.stroke();
+
+      // Inner flowing water
+      ctx.strokeStyle = idx === 0 ? '#1b6d96' : '#186b73';
+      ctx.lineWidth = 24;
+      ctx.beginPath();
+      ctx.moveTo(ch.startX, ch.startY);
+      ctx.lineTo(ch.endX, ch.endY);
+      ctx.stroke();
+
+      // Animated directional arrows along channel
+      const dx = ch.endX - ch.startX;
+      const dy = ch.endY - ch.startY;
+      const angle = Math.atan2(dy, dx);
+      const count = 4;
+      const speed = 0.35 + state.valveOpen * 0.85;
+
+      for (let i = 0; i < count; i++) {
+        const t = ((state.elapsed * speed + i / count) % 1);
+        const ax = ch.startX + dx * t;
+        const ay = ch.startY + dy * t;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(angle);
+        ctx.strokeStyle = ch.color;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-7, -7);
+        ctx.lineTo(5, 0);
+        ctx.lineTo(-7, 7);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    });
+  }
+
+  function drawSluiceGates() {
+    const w = LOGICAL_WIDTH;
+    const cx = w * 0.5;
+    const gates = [
+      { x: cx - 178, y: 242, label: 'GATE A' },
+      { x: cx + 178, y: 242, label: 'GATE B' },
+    ];
+
+    gates.forEach((g) => {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+
+      // Slate stone frame
+      ctx.fillStyle = '#25394a';
+      ctx.strokeStyle = '#9ac6db';
+      ctx.lineWidth = 2;
+      ctx.fillRect(-26, -30, 52, 60);
+      ctx.strokeRect(-26, -30, 52, 60);
+
+      // Sliding brass gate shutter (moves up as valve opens)
+      const lift = state.valveOpen * 26;
+      ctx.fillStyle = '#c89b44';
+      ctx.fillRect(-20, -24 + (26 - lift) * 0.4, 40, 26);
+      ctx.strokeStyle = '#f5d48a';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-20, -24 + (26 - lift) * 0.4, 40, 26);
+
+      // Status dot
+      ctx.fillStyle = state.valveOpen > 0.2 ? '#79f0d8' : '#ff8e72';
+      ctx.beginPath();
+      ctx.arc(0, 18, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Label
+      ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e8f8ff';
+      ctx.fillText(g.label, 0, -37);
+      ctx.restore();
+    });
+  }
+
+  function drawMatchingVessels() {
+    const w = LOGICAL_WIDTH;
+    const vessels = [
+      { x: 255, y: 455, label: 'VESSEL I', color: '#5ed7f2', level: Math.min(0.95, Math.max(0.1, state.waterLevel * 0.92)) },
+      { x: w - 255, y: 455, label: 'VESSEL II', color: '#e4b85e', level: Math.min(0.95, Math.max(0.1, (state.targetMin + state.targetMax) * 0.5)) },
+    ];
+
+    vessels.forEach((v) => {
+      const vw = 96;
+      const vh = 128;
+      const vx = v.x - vw * 0.5;
+      const vy = v.y - vh * 0.5;
+
+      ctx.save();
+      // Vessel pedestal
+      ctx.fillStyle = '#1b3144';
+      ctx.fillRect(vx - 10, vy + vh - 2, vw + 20, 14);
+
+      // Liquid inside
+      ctx.beginPath();
+      ctx.roundRect(vx + 6, vy + 6, vw - 12, vh - 12, 10);
+      ctx.save();
+      ctx.clip();
+      const fillH = vh * v.level;
+      ctx.fillStyle = v.color;
+      ctx.globalAlpha = 0.72;
+      ctx.fillRect(vx, vy + vh - fillH, vw, fillH);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+
+      // Vessel glass frame
+      ctx.strokeStyle = v.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(vx, vy, vw, vh, 12);
+      ctx.stroke();
+
+      // Brass rim
+      ctx.fillStyle = '#c89b44';
+      ctx.fillRect(vx - 4, vy - 5, vw + 8, 8);
+
+      // Label
+      ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#eef8fc';
+      ctx.fillText(v.label, v.x, vy + vh + 30);
+      ctx.restore();
+    });
+  }
+
+  function drawGlacierFloesAndRig() {
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
+    const waterY = h * 0.78;
+
+    // Background drifting glacier floes on water line
+    const floes = [
+      { x: 390 + state.floeDrift * 0.8, y: waterY + 26, scale: 0.78 },
+      { x: 890 - state.floeDrift * 0.65, y: waterY + 32, scale: 0.85 },
+      { x: 640 + state.floeDrift * 0.35, y: waterY + 62, scale: 1.05 },
+    ];
+    floes.forEach((f) => {
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.scale(f.scale, f.scale);
+      ctx.fillStyle = '#3b8fb3';
+      ctx.beginPath();
+      ctx.moveTo(-78, 0);
+      ctx.lineTo(78, 0);
+      ctx.lineTo(62, 18);
+      ctx.lineTo(-64, 16);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#d9f3ff';
+      ctx.beginPath();
+      ctx.moveTo(-74, 0);
+      ctx.lineTo(-50, -16);
+      ctx.lineTo(28, -14);
+      ctx.lineTo(76, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Timber & brass clepsydra support rig behind main vessel
+    const cx = w * 0.5;
+    ctx.save();
+    ctx.strokeStyle = '#6f5532';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(cx - 172, h * 0.78);
+    ctx.lineTo(cx - 142, h * 0.25);
+    ctx.moveTo(cx + 172, h * 0.78);
+    ctx.lineTo(cx + 142, h * 0.25);
+    ctx.moveTo(cx - 156, h * 0.39);
+    ctx.lineTo(cx + 156, h * 0.39);
+    ctx.stroke();
+
+    // Water-drip siphon pipes from side channels to main vessel
+    ctx.strokeStyle = '#c89b44';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 115, 295);
+    ctx.quadraticCurveTo(cx - 75, 295, cx - 64, 326);
+    ctx.moveTo(cx + 115, 295);
+    ctx.quadraticCurveTo(cx + 75, 295, cx + 64, 326);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawIceFloeAndClepsydra() {
     const w = LOGICAL_WIDTH;
     const h = LOGICAL_HEIGHT;
@@ -553,6 +839,11 @@
 
     drawSky();
     drawFjordMountains();
+    drawCalvingZones();
+    drawArrowWaterChannels();
+    drawSluiceGates();
+    drawGlacierFloesAndRig();
+    drawMatchingVessels();
     drawIceFloeAndClepsydra();
     drawSnow();
     ctx.restore();

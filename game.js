@@ -284,6 +284,7 @@
     gateBAnim: 1, // smooth open animation 0..1
     gateARewarded: false, // prevents duplicate success rewards
     gateBRewarded: false,
+    levelClearAwarded: false, // prevents duplicate stage clear bonus
     feedbackText: '',
     feedbackColor: '#79f0d8',
     feedbackTimer: 0,
@@ -397,6 +398,7 @@
     state.gateBAnim = cfg.gateBOpen ? 1 : 0;
     state.gateARewarded = false;
     state.gateBRewarded = false;
+    state.levelClearAwarded = false;
     state.feedbackText = '';
     state.feedbackTimer = 0;
     state.tutStep = state.level === 1 ? 0 : 4;
@@ -449,6 +451,7 @@
   }
 
   function finishLevel() {
+    if (state.levelClearAwarded) return;
     const levelEarned = state.score - state.levelStartScore;
     const required = state.levelConfig.passScore;
     if (levelEarned < required) {
@@ -459,6 +462,10 @@
       playBeep(330, 0.14);
       return;
     }
+
+    // Award stage clear bonus once
+    state.levelClearAwarded = true;
+    state.score += 50;
 
     if (state.level >= MAX_LEVEL) {
       victoryScoreEl.textContent = String(Math.floor(state.score));
